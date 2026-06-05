@@ -1,0 +1,2746 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CO2 Storage MMV Optimizer v2 - Site-Specific, Risk-Based Tool Selection</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --primary: #0a4d68; --secondary: #088395; --accent: #05bfdb;
+  --bg: #f5f7fa; --card: #ffffff; --text: #1a2332; --muted: #6c7a89;
+  --border: #d5dde5; --critical: #c0392b; --high: #e67e22;
+  --moderate: #f39c12; --low: #27ae60; --success: #16a085;
+  --shadow: 0 2px 8px rgba(0,0,0,0.06);
+}
+body { font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  background: var(--bg); color: var(--text); line-height: 1.55; font-size: 14px; }
+header { background: linear-gradient(135deg, var(--primary), var(--secondary));
+  color: #fff; padding: 24px 36px; box-shadow: var(--shadow); }
+header h1 { font-size: 22px; font-weight: 600; margin-bottom: 4px; }
+header p { font-size: 13px; opacity: 0.92; }
+.container { max-width: 1500px; margin: 0 auto; padding: 24px; }
+.workflow-strip { display: flex; gap: 8px; margin-bottom: 24px; flex-wrap: wrap; }
+.step-pill { flex: 1 1 140px; min-width: 140px; padding: 10px 14px; background: #fff;
+  border-radius: 6px; border-left: 4px solid var(--border); font-size: 12px;
+  color: var(--muted); box-shadow: var(--shadow); transition: all 0.15s; }
+.step-pill.active { border-left-color: var(--accent); color: var(--text); font-weight: 600; }
+.step-pill.current { background: linear-gradient(135deg, var(--primary), var(--secondary));
+  color: #fff; border-left-color: #fff; box-shadow: 0 4px 12px rgba(10,77,104,0.3); }
+.step-pill.current .num { color: var(--accent); }
+.step-pill.clickable { cursor: pointer; }
+.step-pill.clickable:hover { transform: translateY(-1px); box-shadow: 0 4px 10px rgba(0,0,0,0.1); }
+.step-pill .num { display: block; font-size: 10px; color: var(--accent);
+  font-weight: 700; letter-spacing: 1px; }
+
+/* Step view (one visible at a time) */
+.step-view { display: none; animation: fadeIn 0.3s; }
+.step-view.active { display: block; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(4px); }
+                    to   { opacity: 1; transform: translateY(0); } }
+
+/* Step navigation bar */
+.step-nav { display: flex; justify-content: space-between; align-items: center;
+  background: #fff; padding: 14px 20px; border-radius: 8px;
+  box-shadow: var(--shadow); margin-top: 18px; position: sticky;
+  bottom: 12px; z-index: 10; }
+.step-nav .progress-text { font-size: 13px; color: var(--muted); font-weight: 500; }
+.step-nav .progress-text strong { color: var(--primary); font-size: 15px; }
+.step-nav .btn-nav { padding: 9px 18px; font-size: 13px; }
+.step-nav .btn-nav:disabled { background: var(--border); color: var(--muted);
+  cursor: not-allowed; }
+.step-nav .btn-nav:disabled:hover { background: var(--border); }
+
+/* Step header (inside each step-view) */
+.step-header { background: linear-gradient(90deg, #f0f6fa 0%, #fff 100%);
+  padding: 14px 20px; border-radius: 6px; margin-bottom: 16px;
+  border-left: 4px solid var(--accent); }
+.step-header .step-num { font-size: 11px; color: var(--accent);
+  font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; }
+.step-header .step-title { font-size: 18px; color: var(--primary);
+  font-weight: 600; margin-top: 2px; }
+.step-header .step-desc { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+/* Risk Identification cards (Step 2) */
+.cat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px,1fr));
+  gap: 12px; }
+.cat-card { background: #fff; border: 1px solid var(--border); border-radius: 6px;
+  padding: 12px; }
+.cat-card-header { font-size: 12px; color: var(--secondary); font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.5px; padding-bottom: 6px;
+  border-bottom: 2px solid var(--border); margin-bottom: 8px; }
+.fep-item { padding: 8px 10px; margin: 6px 0; background: #f5f7fa;
+  border-radius: 4px; border-left: 3px solid var(--accent); font-size: 12px; }
+.fep-item .fep-id-line { display: flex; align-items: center; gap: 8px;
+  margin-bottom: 4px; }
+.fep-item .fep-name { color: var(--primary); font-weight: 600; }
+.fep-item .fep-meta { font-size: 11px; color: var(--muted); margin-top: 4px;
+  line-height: 1.4; }
+
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+@media (max-width: 1100px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+
+.card { background: var(--card); border-radius: 8px; padding: 22px;
+  box-shadow: var(--shadow); margin-bottom: 18px; }
+.card h2 { font-size: 16px; color: var(--primary); margin-bottom: 14px;
+  padding-bottom: 8px; border-bottom: 2px solid var(--border);
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.card h2 .badge { background: var(--accent); color: #fff; padding: 2px 8px;
+  border-radius: 10px; font-size: 11px; font-weight: 600; }
+.card h3 { font-size: 13px; color: var(--secondary); margin: 14px 0 8px; font-weight: 600; }
+
+label { display: block; font-size: 12px; color: var(--muted);
+  margin-bottom: 4px; font-weight: 500; }
+.hint { font-size: 10px; color: var(--muted); font-style: italic; margin-top: 2px; }
+input, select { width: 100%; padding: 8px 10px; border: 1px solid var(--border);
+  border-radius: 4px; font-size: 13px; background: #fff; font-family: inherit; }
+input:focus, select:focus { outline: none; border-color: var(--accent); }
+.field { margin-bottom: 12px; }
+
+.btn { padding: 10px 22px; background: var(--primary); color: #fff;
+  border: none; border-radius: 4px; font-size: 13px; cursor: pointer;
+  font-weight: 600; transition: background 0.15s; font-family: inherit; }
+.btn:hover { background: var(--secondary); }
+.btn-accent { background: var(--accent); }
+.btn-accent:hover { background: var(--secondary); }
+.btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
+
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+th { background: var(--primary); color: #fff; padding: 8px; text-align: left;
+  font-weight: 600; font-size: 11px; text-transform: uppercase;
+  letter-spacing: 0.5px; }
+td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+tr:hover { background: #f0f6fa; }
+
+.priority-tag { display: inline-block; padding: 2px 8px; border-radius: 10px;
+  font-size: 10px; font-weight: 700; letter-spacing: 0.5px; color: #fff; }
+.priority-CRITICAL { background: var(--critical); }
+.priority-HIGH { background: var(--high); }
+.priority-MODERATE { background: var(--moderate); }
+.priority-LOW { background: var(--low); }
+
+.req-tag { display: inline-block; padding: 2px 6px; border-radius: 3px;
+  font-size: 10px; font-weight: 600; background: #e8f4f8; color: var(--primary);
+  margin: 1px; border: 1px solid var(--border); }
+
+.metric-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 10px;
+  margin-bottom: 12px; }
+.metric { background: #f0f6fa; border-radius: 6px; padding: 12px;
+  border-left: 3px solid var(--accent); }
+.metric .label { font-size: 10px; color: var(--muted); text-transform: uppercase;
+  letter-spacing: 0.5px; }
+.metric .value { font-size: 18px; color: var(--primary); font-weight: 700;
+  margin-top: 2px; }
+.metric .sub { font-size: 11px; color: var(--muted); }
+
+.portfolio-card { border-top: 4px solid var(--accent); }
+.portfolio-card.minimum { border-top-color: var(--high); }
+.portfolio-card.balanced { border-top-color: var(--secondary); }
+.portfolio-card.optimized { border-top-color: var(--success); }
+
+.coverage-bar { height: 8px; background: #e0e7ee; border-radius: 4px;
+  overflow: hidden; margin-top: 4px; }
+.coverage-fill { height: 100%; background: linear-gradient(90deg, var(--success), var(--accent)); }
+
+.tool-tag { display: inline-block; background: #e8f4f8; color: var(--primary);
+  padding: 3px 8px; border-radius: 3px; font-size: 11px; margin: 2px;
+  font-weight: 600; border: 1px solid var(--border); }
+
+.tech-icon { width: 38px; height: 38px; vertical-align: middle;
+  background: #fff; border: 1px solid var(--border); border-radius: 4px;
+  padding: 2px; display: inline-block; }
+
+.alert { padding: 10px 14px; border-radius: 4px; font-size: 12px; margin-top: 8px; }
+.alert-warn { background: #fff3cd; border-left: 4px solid var(--high);
+  color: #6e4a00; }
+.alert-info { background: #d1ecf1; border-left: 4px solid var(--accent);
+  color: #0c5460; }
+.alert-ok { background: #d4edda; border-left: 4px solid var(--success);
+  color: #155724; }
+
+.uncovered-list { background: #fdf2f2; border-radius: 4px; padding: 10px;
+  border-left: 3px solid var(--critical); margin-top: 8px; font-size: 12px; }
+
+.hidden { display: none; }
+
+footer { text-align: center; padding: 22px; color: var(--muted);
+  font-size: 11px; margin-top: 30px; background: #fff;
+  border-top: 3px solid var(--accent); border-radius: 6px 6px 0 0; }
+footer .credit { font-size: 14px; color: var(--primary); font-weight: 700;
+  margin-bottom: 6px; }
+footer .credit-line { font-size: 12px; color: var(--secondary);
+  font-weight: 500; margin-bottom: 8px; }
+
+.justification { font-size: 11px; color: var(--muted); margin-top: 4px;
+  font-style: italic; }
+
+.rank-num { display: inline-block; width: 22px; height: 22px;
+  background: var(--primary); color: #fff; border-radius: 50%;
+  text-align: center; line-height: 22px; font-size: 11px;
+  font-weight: 700; margin-right: 6px; }
+
+.score-cell { font-family: 'Courier New', monospace; font-weight: 600;
+  color: var(--primary); }
+
+.formula-box { background: #f0f6fa; border-left: 3px solid var(--accent);
+  padding: 10px 14px; margin: 8px 0; font-family: 'Courier New', monospace;
+  font-size: 12px; color: var(--primary); border-radius: 4px; }
+
+/* Radar chart styles */
+.radar-toggle-item { display: flex; align-items: center; gap: 8px; padding: 5px 8px;
+  font-size: 11px; border-radius: 4px; cursor: pointer; user-select: none;
+  margin-bottom: 2px; transition: background 0.1s; }
+.radar-toggle-item:hover { background: #f0f6fa; }
+.radar-toggle-item input[type=checkbox] { width: auto; cursor: pointer; margin: 0; }
+.radar-color-swatch { width: 14px; height: 14px; border-radius: 2px; flex-shrink: 0;
+  border: 1px solid rgba(0,0,0,0.1); }
+.radar-tool-id { font-weight: 700; color: var(--primary); min-width: 50px; font-size: 11px; }
+.radar-tool-name { color: var(--muted); flex: 1; font-size: 11px; }
+
+.radar-svg { width: 100%; height: auto; display: block; }
+.radar-svg .axis-line { stroke: #cbd5dc; stroke-width: 1; }
+.radar-svg .axis-label { font-family: 'Segoe UI', Arial, sans-serif;
+  font-size: 13px; font-weight: 700; fill: var(--primary); }
+.radar-svg .grid-ring { fill: none; stroke: #e0e7ee; stroke-width: 0.8; }
+.radar-svg .grid-tick { font-family: 'Segoe UI', Arial, sans-serif;
+  font-size: 9px; fill: #aab4be; }
+.radar-svg .data-polygon { fill-opacity: 0.18; stroke-width: 2; }
+.radar-svg .data-point { stroke: #fff; stroke-width: 1.5; }
+
+.radar-legend { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center;
+  margin-top: 8px; font-size: 11px; }
+.radar-legend-item { display: inline-flex; align-items: center; gap: 5px;
+  background: #fff; border: 1px solid var(--border); border-radius: 3px;
+  padding: 3px 8px; }
+.radar-legend-item .swatch { width: 18px; height: 4px; border-radius: 1px; }
+
+.portfolio-radar { margin-top: 14px; padding: 10px; background: #fff;
+  border-radius: 6px; border: 1px solid var(--border); }
+.portfolio-radar h3 { font-size: 11px; color: var(--secondary);
+  margin: 0 0 6px 0; text-transform: uppercase; letter-spacing: 0.5px; }
+
+/* Zone Map (Step 6) — geological cross-section with animated technology overlays */
+.zone-map-svg { width: 100%; height: auto; display: block; background: #fff;
+  border: 1px solid var(--border); border-radius: 6px; }
+.zone-map-svg text { font-family: 'Segoe UI', Arial, sans-serif; }
+.zone-label { font-size: 11px; font-weight: 700; fill: #fff;
+  text-shadow: 1px 1px 2px rgba(0,0,0,0.3); pointer-events: none; }
+.zone-label-dark { font-size: 11px; font-weight: 700; fill: var(--primary);
+  pointer-events: none; }
+
+.tech-marker { cursor: pointer; transition: transform 0.2s ease;
+  transform-origin: center; transform-box: fill-box; }
+.tech-marker:hover { transform: scale(1.3); }
+.tech-marker.highlighted { transform: scale(1.5); }
+.tech-marker-dot { stroke: #fff; stroke-width: 2; }
+.tech-marker-label { font-size: 9px; font-weight: 700; fill: var(--primary);
+  pointer-events: none; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; }
+
+.zone-tool-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px;
+  font-size: 11px; border-radius: 4px; cursor: pointer; user-select: none;
+  margin-bottom: 2px; transition: background 0.1s; border-left: 3px solid transparent; }
+.zone-tool-item:hover { background: #f0f6fa; }
+.zone-tool-item.active { background: #e0f0f8; border-left-color: var(--accent);
+  font-weight: 600; }
+.zone-tool-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0;
+  border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,0.15); }
+.zone-tool-id { font-weight: 700; color: var(--primary); min-width: 50px;
+  font-size: 11px; }
+.zone-tool-name { color: var(--muted); flex: 1; font-size: 10px; }
+
+/* --- ANIMATION KEYFRAMES --- */
+@keyframes pulse-pressure {
+  0%, 100% { r: 4; opacity: 1; }
+  50% { r: 9; opacity: 0.4; }
+}
+@keyframes wave-propagate {
+  0% { r: 4; opacity: 0.9; }
+  100% { r: 60; opacity: 0; }
+}
+@keyframes em-wave {
+  0% { r: 4; opacity: 0.9; }
+  100% { r: 80; opacity: 0; }
+}
+@keyframes spark-event {
+  0%, 90%, 100% { opacity: 0; transform: scale(0.3); }
+  45%, 55% { opacity: 1; transform: scale(1.4); }
+}
+@keyframes flow-up {
+  0% { transform: translateY(0); opacity: 0.9; }
+  100% { transform: translateY(-40px); opacity: 0; }
+}
+@keyframes drop-sample {
+  0% { transform: translateY(-15px); opacity: 0; }
+  20%, 80% { opacity: 0.9; }
+  100% { transform: translateY(30px); opacity: 0; }
+}
+@keyframes bubble-up {
+  0% { transform: translateY(0); opacity: 0; }
+  20% { opacity: 0.9; }
+  100% { transform: translateY(-50px); opacity: 0; }
+}
+@keyframes satellite-scan {
+  0%, 100% { transform: translateX(-30px); opacity: 0.7; }
+  50% { transform: translateX(30px); opacity: 1; }
+}
+@keyframes balance-osc {
+  0%, 100% { transform: rotate(-8deg); }
+  50% { transform: rotate(8deg); }
+}
+@keyframes particle-spread {
+  0% { r: 1.5; opacity: 1; }
+  100% { r: 8; opacity: 0; }
+}
+@keyframes scan-down {
+  0% { transform: translateY(-20px); opacity: 0; }
+  20%, 80% { opacity: 0.9; }
+  100% { transform: translateY(40px); opacity: 0; }
+}
+@keyframes temp-gradient {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
+}
+@keyframes acoustic-pulse {
+  0% { transform: translateY(-30px); opacity: 0; }
+  10%, 90% { opacity: 1; }
+  100% { transform: translateY(30px); opacity: 0; }
+}
+@keyframes inject-arrow {
+  0%, 100% { transform: translateY(-2px); opacity: 0.7; }
+  50% { transform: translateY(4px); opacity: 1; }
+}
+@keyframes seabed-sensor {
+  0%, 100% { r: 3; opacity: 0.8; }
+  50% { r: 6; opacity: 1; }
+}
+
+/* New keyframes for type-aware tool visualizations */
+@keyframes strip-travel {
+  0%   { transform: translateY(0px);   opacity: 1; }
+  90%  { opacity: 1; }
+  100% { transform: translateY(280px); opacity: 0; }
+}
+@keyframes strip-travel-short {
+  0%   { transform: translateY(0px);   opacity: 1; }
+  90%  { opacity: 1; }
+  100% { transform: translateY(200px); opacity: 0; }
+}
+@keyframes strip-glow {
+  0%, 100% { opacity: 0.3; }
+  50%      { opacity: 0.75; }
+}
+@keyframes imaging-ray {
+  0%, 100% { opacity: 0.25; }
+  50%      { opacity: 0.85; }
+}
+@keyframes imaging-volume {
+  0%, 100% { opacity: 0.10; }
+  50%      { opacity: 0.30; }
+}
+@keyframes gravity-pulse {
+  0%, 100% { opacity: 0.05; }
+  50%      { opacity: 0.20; }
+}
+@keyframes satellite-orbit {
+  0%, 100% { transform: translateX(-25px); }
+  50%      { transform: translateX(25px); }
+}
+@keyframes deform-up {
+  0%, 100% { transform: translateY(0); opacity: 0.7; }
+  50%      { transform: translateY(-3px); opacity: 1; }
+}
+@keyframes sample-drop {
+  0%   { transform: translateY(-12px); opacity: 0; }
+  20%, 80% { opacity: 0.95; }
+  100% { transform: translateY(14px); opacity: 0; }
+}
+@keyframes inject-flow {
+  0%, 100% { transform: translateY(-2px); opacity: 0.65; }
+  50%      { transform: translateY(4px);  opacity: 1; }
+}
+@keyframes tracer-flow {
+  0%   { stroke-dashoffset: 30; opacity: 0.3; }
+  50%  { opacity: 0.95; }
+  100% { stroke-dashoffset: 0;  opacity: 0.3; }
+}
+@keyframes bubble-rise {
+  0%   { transform: translateY(0);    opacity: 0; }
+  20%  { opacity: 0.8; }
+  100% { transform: translateY(-140px); opacity: 0; }
+}
+
+/* Animation classes — applied only when .anim-active is on the parent */
+.anim-active .anim-pulse-pressure { animation: pulse-pressure 1.8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.anim-active .anim-wave-propagate { animation: wave-propagate 2.2s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+.anim-active .anim-em-wave { animation: em-wave 2.5s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+.anim-active .anim-spark-event { animation: spark-event 2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.anim-active .anim-flow-up { animation: flow-up 2s ease-in infinite; transform-box: fill-box; }
+.anim-active .anim-drop-sample { animation: drop-sample 2.5s ease-in infinite; transform-box: fill-box; }
+.anim-active .anim-bubble-up { animation: bubble-up 3s ease-out infinite; transform-box: fill-box; }
+.anim-active .anim-satellite-scan { animation: satellite-scan 4s ease-in-out infinite; transform-box: fill-box; }
+.anim-active .anim-balance-osc { animation: balance-osc 2.5s ease-in-out infinite; transform-origin: 50% 70%; transform-box: fill-box; }
+.anim-active .anim-particle-spread { animation: particle-spread 2.2s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+.anim-active .anim-scan-down { animation: scan-down 3s ease-in infinite; transform-box: fill-box; }
+.anim-active .anim-temp-gradient { animation: temp-gradient 1.6s ease-in-out infinite; }
+.anim-active .anim-acoustic-pulse { animation: acoustic-pulse 1.8s ease-in infinite; transform-box: fill-box; }
+.anim-active .anim-inject-arrow { animation: inject-arrow 1.5s ease-in-out infinite; transform-box: fill-box; }
+.anim-active .anim-seabed-sensor { animation: seabed-sensor 1.8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+
+/* Type-aware tool animations */
+.anim-active .anim-strip-travel    { animation: strip-travel 2.2s ease-in infinite; transform-box: fill-box; }
+.anim-active .anim-strip-scan      { animation: strip-travel 3s linear infinite; transform-box: fill-box; }
+.anim-active .anim-strip-glow      { animation: strip-glow 1.8s ease-in-out infinite; }
+.anim-active .anim-strip-acoustic  { animation: strip-travel 1.6s ease-in infinite; transform-box: fill-box; }
+.anim-active .anim-imaging-ray     { animation: imaging-ray 2s ease-in-out infinite; }
+.anim-active .anim-imaging-volume  { animation: imaging-volume 3s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.anim-active .anim-gravity-pulse   { animation: gravity-pulse 3s ease-in-out infinite; }
+.anim-active .anim-satellite-orbit { animation: satellite-orbit 4s ease-in-out infinite; transform-box: fill-box; }
+.anim-active .anim-deform-up       { animation: deform-up 2s ease-in-out infinite; transform-box: fill-box; }
+.anim-active .anim-sample-drop     { animation: sample-drop 2.5s ease-in infinite; transform-box: fill-box; }
+.anim-active .anim-inject-flow     { animation: inject-flow 1.5s ease-in-out infinite; transform-box: fill-box; }
+.anim-active .anim-tracer-flow     { animation: tracer-flow 2.5s linear infinite; }
+.anim-active .anim-bubble-rise     { animation: bubble-rise 3s ease-out infinite; transform-box: fill-box; }
+
+/* Animation delays so multiple instances don't pulse in lockstep */
+.anim-active .anim-delay-1 { animation-delay: 0.3s; }
+.anim-active .anim-delay-2 { animation-delay: 0.6s; }
+.anim-active .anim-delay-3 { animation-delay: 0.9s; }
+.anim-active .anim-delay-4 { animation-delay: 1.2s; }
+</style>
+</head>
+<body>
+<header>
+  <h1>CO₂ Storage MMV Optimizer</h1>
+  <p>Site-Specific, Risk-Based Monitoring Tool Selection &amp; Portfolio Optimization</p>
+</header>
+
+<div class="container">
+
+<div class="workflow-strip">
+  <div class="step-pill current" id="pill-1" data-step="1"><span class="num">STEP 1</span>Site Characterization</div>
+  <div class="step-pill" id="pill-2" data-step="2"><span class="num">STEP 2</span>Risk Identification</div>
+  <div class="step-pill" id="pill-3" data-step="3"><span class="num">STEP 3</span>Risk Ranking</div>
+  <div class="step-pill" id="pill-4" data-step="4"><span class="num">STEP 4</span>Domain Mapping</div>
+  <div class="step-pill" id="pill-5" data-step="5"><span class="num">STEP 5</span>Tech Matching</div>
+  <div class="step-pill" id="pill-6" data-step="6"><span class="num">STEP 6</span>Tech Location</div>
+  <div class="step-pill" id="pill-7" data-step="7"><span class="num">STEP 7</span>Tech Comparison</div>
+  <div class="step-pill" id="pill-8" data-step="8"><span class="num">STEP 8</span>Optimize</div>
+  <div class="step-pill" id="pill-9" data-step="9"><span class="num">STEP 9</span>Portfolios</div>
+</div>
+
+<!-- ============== STEP 1: SITE INPUT (step-view) ============== -->
+<div class="step-view active" data-step="1">
+<div class="card">
+  <h2>① Site Characterization Input <span class="badge">Driver of Risk Activation</span></h2>
+
+  <div class="grid-3">
+    <div>
+      <h3>Geological Setting</h3>
+      <div class="field"><label>Storage Reservoir Type</label>
+        <select id="i_storage">
+          <option value="saline" selected>Saline aquifer</option>
+          <option value="gas">Depleted gas reservoir</option>
+          <option value="oil">Depleted oil reservoir</option>
+        </select>
+      </div>
+      <div class="field"><label>Project Location</label>
+        <select id="i_location"><option value="onshore">Onshore</option>
+          <option value="offshore">Offshore</option></select></div>
+      <div class="field"><label>Reservoir Depth (m TVD)</label>
+        <input type="number" id="i_depth" value="2000" min="500" max="5000">
+        <div class="hint">Typical CO₂ storage: 800-3500 m. Range supported: 500-5000 m.</div>
+      </div>
+      <div class="field"><label>Thin or Heterogeneous Cap Rock</label>
+        <select id="i_caprock_thin">
+          <option value="no" selected>No (competent, homogeneous seal)</option>
+          <option value="yes">Yes (thin, layered, or laterally heterogeneous)</option>
+        </select>
+      </div>
+      <div class="field"><label>Fault Proximity</label>
+        <select id="i_fault">
+          <option value="none">No mapped faults within 10 km</option>
+          <option value="distant">Faults &gt; 5 km from injection</option>
+          <option value="near" selected>Faults &lt; 5 km from injection</option>
+          <option value="cross">Faults cross storage complex</option>
+        </select>
+      </div>
+    </div>
+
+    <div>
+      <h3>Wells &amp; Hydrogeology</h3>
+      <div class="field"><label>Seismicity Zone (Regional)</label>
+        <select id="i_seismic"><option value="aseismic">Aseismic</option>
+          <option value="low" selected>Low</option><option value="moderate">Moderate</option>
+          <option value="high">High</option></select></div>
+      <div class="field"><label>Number of Legacy / Orphan Wells (storage complex)</label>
+        <input type="number" id="i_legacywells" value="2" min="0" max="100">
+      </div>
+      <div class="field"><label>Overlying Potable Aquifer (USDW)</label>
+        <select id="i_aquifer"><option value="yes" selected>Yes</option>
+          <option value="no">No</option></select>
+      </div>
+      <div class="field"><label>Population Density (5 km radius)</label>
+        <select id="i_population"><option value="remote">Remote / Uninhabited</option>
+          <option value="rural" selected>Rural</option>
+          <option value="suburban">Suburban</option>
+          <option value="urban">Urban</option></select>
+      </div>
+    </div>
+
+    <div>
+      <h3>Operations &amp; Project Phase</h3>
+      <div class="field"><label>Project Phase</label>
+        <select id="i_phase">
+          <option value="pre">Pre-Injection (Baseline)</option>
+          <option value="inj" selected>Injection / Operation</option>
+          <option value="post">Post-Injection (Stabilization)</option>
+          <option value="closure">Post-Closure (Long-term)</option>
+        </select>
+      </div>
+      <div class="field"><label>Planned Injection Rate (Mt CO₂/yr)</label>
+        <input type="number" id="i_rate" value="1.5" min="0.1" max="20" step="0.1">
+      </div>
+      <div class="field"><label>Injection Duration (years)</label>
+        <input type="number" id="i_duration" value="20" min="1" max="50"></div>
+      <div class="field"><label>Monitoring Cost Horizon (years)</label>
+        <input type="number" id="i_horizon" value="5" min="1" max="50">
+        <div class="hint">N-yr Total Cost = CAPEX + (horizon × OPEX). All "Total Cost" figures use this horizon.</div>
+      </div>
+    </div>
+  </div>
+
+  <div style="margin-top:18px;" class="btn-row">
+    <button class="btn btn-accent" onclick="runWorkflow()">▶ Design &amp; optimize the MMV program</button>
+    <button class="btn" onclick="resetInputs()">Reset Inputs</button>
+  </div>
+</div>
+</div> <!-- /step-view 1 -->
+
+<div id="results" class="hidden">
+
+<!-- ============== V1.0 PROJECT SUMMARY / VALIDATION BANNER ============== -->
+<!-- Surfaces: cumulative CO2 (Bug 1), depth warning (Section I),
+     database-validation messages (Section L). Populated by runWorkflow(). -->
+<div id="projectSummaryBanner" style="margin: 0 0 18px 0;"></div>
+
+<!-- ============== STEP 2: RISK IDENTIFICATION ============== -->
+<div class="step-view" data-step="2">
+  <div class="step-header">
+    <div class="step-num">Step 2 of 9</div>
+    <div class="step-title">② Site-Specific Risk Identification</div>
+  </div>
+
+  <div class="card">
+    <h2>Activated Risks <span class="badge" id="riskCountBadge">- activated</span></h2>
+    <div class="metric-grid">
+      <div class="metric"><div class="label">Critical Risks</div>
+           <div class="value" id="m_crit">-</div></div>
+      <div class="metric"><div class="label">High Risks</div>
+           <div class="value" id="m_high">-</div></div>
+      <div class="metric"><div class="label">Moderate Risks</div>
+           <div class="value" id="m_mod">-</div></div>
+      <div class="metric"><div class="label">FEP Categories</div>
+           <div class="value" id="m_categories">-</div></div>
+    </div>
+    <div id="riskIdentification"></div>
+  </div>
+</div>
+
+<!-- ============== STEP 3: RISK RANKING ============== -->
+<div class="step-view" data-step="3">
+  <div class="step-header">
+    <div class="step-num">Step 3 of 9</div>
+    <div class="step-title">③ Site-Specific Risk Ranking</div>
+  </div>
+
+  <div class="card">
+    <div class="metric-grid" style="grid-template-columns:repeat(3,1fr);">
+      <div class="metric"><div class="label">Top-Ranked Risk</div>
+           <div class="value" id="m_top_fep" style="font-size:14px;">-</div>
+           <div class="sub" id="m_top_score">-</div></div>
+      <div class="metric"><div class="label">Total Risk Score</div>
+           <div class="value" id="m_total">-</div></div>
+      <div class="metric"><div class="label">Highest Site Multiplier</div>
+           <div class="value" id="m_max_smult">-</div>
+           <div class="sub" id="m_max_smult_fep">-</div></div>
+    </div>
+    <div style="overflow-x:auto; margin-top:14px;">
+      <table id="riskTable"><thead><tr>
+        <th>Rank</th><th>FEP ID</th><th>Risk Name</th>
+        <th>Indonesian Requirement</th>
+        <th>Priority</th><th>Category</th><th>Pathway</th>
+        <th>Site Mult</th><th>Phase Mult</th>
+        <th>Composite Score</th><th>Measurable Indicator</th></tr></thead>
+        <tbody></tbody></table>
+    </div>
+  </div>
+</div>
+
+<!-- ============== STEP 4: DOMAIN MAPPING ============== -->
+<div class="step-view" data-step="4">
+  <div class="step-header">
+    <div class="step-num">Step 4 of 9</div>
+    <div class="step-title">④ Risk → Monitoring Domain Mapping</div>
+  </div>
+
+  <div class="card">
+    <h2>Domain Assignment</h2>
+    <div id="domainMap"></div>
+  </div>
+</div>
+
+<!-- ============== STEP 5: TECHNOLOGY SCORING ============== -->
+<div class="step-view" data-step="5">
+  <div class="step-header">
+    <div class="step-num">Step 5 of 9</div>
+    <div class="step-title">⑤ Candidate Technology Scoring</div>
+  </div>
+
+  <div class="card">
+    <h2>17-Tool Library Scored Against Your Site</h2>
+    <div style="overflow-x:auto;">
+      <table id="techTable"><thead><tr>
+        <th>Icon</th><th>ID</th><th>Technology</th><th>Risks Covered</th>
+        <th>Det.</th><th>Freq.</th><th>TRL</th><th>Phase Fit</th>
+        <th>CAPEX (USD K)</th><th>OPEX/yr</th>
+        <th id="th_horizon_cost">Total Cost</th><th>Tech Score</th><th>Cost-Eff. (×100)</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+  </div>
+</div>
+
+<!-- ============== STEP 6: TECHNOLOGY LOCATION MAP ============== -->
+<div class="step-view" data-step="6">
+  <div class="step-header">
+    <div class="step-num">Step 6 of 9</div>
+    <div class="step-title">⑥ Technology Location Map</div>
+  </div>
+
+  <div class="card">
+    <h2>Where Each Technology Operates</h2>
+    <div class="grid-2" style="grid-template-columns: 1fr 280px; gap:18px; align-items:start;">
+      <div>
+        <div id="zoneMapContainer" style="width:100%;"></div>
+        <div class="btn-row" style="margin-top:10px; justify-content:center;">
+          <button class="btn" onclick="zoneMapPlayAll()" id="btnPlayAll" style="padding:6px 14px; font-size:11px;">▶ Animate All</button>
+          <button class="btn" onclick="zoneMapStopAll()" style="padding:6px 14px; font-size:11px;">■ Stop Animations</button>
+          <button class="btn" onclick="zoneMapHighlightNone()" style="padding:6px 14px; font-size:11px;">Clear Selection</button>
+        </div>
+      </div>
+      <div>
+        <h3 style="margin-top:0;">Click a Technology</h3>
+        <p style="font-size:11px; color:var(--muted); margin-bottom:8px;">
+          Click any tool to highlight its operating zone and trigger its animation.
+        </p>
+        <div id="zoneMapToolList" style="max-height:520px; overflow-y:auto;
+              border:1px solid var(--border); border-radius:6px; padding:6px;
+              background:#fff;"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============== STEP 7: TECH COMPARISON (RADAR CHART) ============== -->
+<div class="step-view" data-step="7">
+  <div class="step-header">
+    <div class="step-num">Step 7 of 9</div>
+    <div class="step-title">⑦ Technology Comparison Chart</div>
+  </div>
+
+  <div class="card">
+    <h2>Multi-Axis Technology Comparison</h2>
+    <div class="grid-2" style="grid-template-columns: 1fr 320px; align-items: start; gap: 18px;">
+      <div>
+        <div id="radarContainer" style="width:100%; max-width:640px; margin:0 auto;"></div>
+      </div>
+      <div>
+        <h3 style="margin-top:0;">Toggle Technologies</h3>
+        <div class="btn-row" style="margin-bottom:10px;">
+          <button class="btn" onclick="radarSelectAll(false)" style="padding:6px 12px; font-size:11px;">Clear All</button>
+          <button class="btn" onclick="radarSelectAll(true)" style="padding:6px 12px; font-size:11px;">Select All</button>
+          <button class="btn btn-accent" onclick="radarSelectPreset()" style="padding:6px 12px; font-size:11px;">Reference Set</button>
+        </div>
+        <div id="radarToggleList" style="max-height:520px; overflow-y:auto;
+              border:1px solid var(--border); border-radius:6px; padding:8px;
+              background:#fff;"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============== STEP 8: OPTIMIZE (3 PORTFOLIOS) ============== -->
+<div class="step-view" data-step="8">
+  <div class="step-header">
+    <div class="step-num">Step 8 of 9</div>
+    <div class="step-title">⑥ Portfolio Optimization Output</div>
+  </div>
+
+  <div class="card">
+    <h2>Three Optimization Strategies <span class="badge">3 portfolios</span></h2>
+
+    <div class="grid-3">
+      <div class="card portfolio-card minimum" id="port_minimum">
+        <h2>Minimum Viable</h2>
+        <div id="port_minimum_body"></div>
+      </div>
+      <div class="card portfolio-card balanced" id="port_balanced">
+        <h2>Balanced</h2>
+        <div id="port_balanced_body"></div>
+      </div>
+      <div class="card portfolio-card optimized" id="port_optimized">
+        <h2>Cost-Optimized</h2>
+        <div id="port_optimized_body"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============== STEP 9: PORTFOLIO COMPARISON & DECISION ============== -->
+<div class="step-view" data-step="9">
+  <div class="step-header">
+    <div class="step-num">Step 9 of 9 — Final</div>
+    <div class="step-title">⑦ Portfolio Comparison &amp; Decision Guidance</div>
+  </div>
+
+  <div class="card">
+    <h2>Side-by-Side Metrics</h2>
+    <div style="overflow-x:auto;">
+      <table id="compareTable"><thead><tr>
+        <th>Metric</th><th>Minimum Viable</th><th>Balanced</th><th>Cost-Optimized</th>
+      </tr></thead><tbody></tbody></table>
+    </div>
+    <h3 style="margin-top:22px;">Decision Guidance</h3>
+    <div id="decisionGuidance" style="font-size:12px; line-height:1.7;"></div>
+
+    <div style="margin-top:20px; padding:14px 18px; background:#f0f6fa;
+                border-radius:6px; border-left:4px solid var(--success);">
+      <strong style="color:var(--primary);">Next Steps</strong>
+      <p style="font-size:12px; color:var(--muted); margin-top:6px; line-height:1.6;">
+        ① Use the workflow strip at the top to revisit any step.
+        ② Adjust your inputs in Step 1 and re-run to test sensitivity.
+        ③ Export the recommended portfolio to your MMV plan template
+        (see Indonesian CCS Regulations for regulatory mapping).
+      </p>
+    </div>
+  </div>
+</div>
+
+<!-- ============== STEP NAVIGATION BAR ============== -->
+<div class="step-nav">
+  <button class="btn btn-nav" id="btnPrev" onclick="prevStep()">← Previous</button>
+  <div class="progress-text">
+    <strong id="curStepLabel">Step 2</strong> of 7 ·
+    <span id="curStepName">Risk Identification</span>
+  </div>
+  <button class="btn btn-accent btn-nav" id="btnNext" onclick="nextStep()">Next →</button>
+</div>
+
+</div> <!-- /results -->
+
+<footer>
+  <div class="credit">Developed by Utomo Pratama</div>
+  <div class="credit-line">CCS Lab · LEMIGAS</div>
+  <div style="margin-top:10px;">
+    Built on Quintessa FEP Database v2.0 · IEAGHG (2022) ·
+    NETL MVA Best Practices · Benson SPE 102833 · Ringrose (2023) · ACR CCS v1.1<br>
+    Indonesian CCS Regulations · 40 CFR §146 · ISO 27914:2017
+  </div>
+  <div style="margin-top:14px; padding-top:10px; border-top:1px solid var(--border);
+              font-size:11px; color:var(--muted);">
+    <strong style="color:var(--secondary);">CO₂ Storage MMV Optimizer · Version 1.0</strong>
+  </div>
+</footer>
+</div>
+
+<script>
+// =====================================================================
+// EMBEDDED DATA (extracted from project Excel files)
+// =====================================================================
+const RISKS = [{"rank": 1, "fep_id": "4.1.6", "name": "Cap Rock / Sealing Formation", "priority": "CRITICAL", "category": "Geosphere", "pathway": "Through-seal migration", "objective": "Verify seal integrity", "indicator": "Above-zone pressure anomaly, geomechanical stress", "evidence": "No pressure or fluid anomaly above primary seal", "safety": "Primary barrier to CO\u2082 escape; failure leads to complete loss of containment"}, {"rank": 2, "fep_id": "5.2.2", "name": "Seal Failure (Well)", "priority": "CRITICAL", "category": "Boreholes", "pathway": "Along-wellbore leakage", "objective": "Confirm well integrity", "indicator": "Annulus pressure, casing corrosion, cement bond", "evidence": "Stable annulus pressure, no sustained casing pressure", "safety": "CO\u2082-acidic conditions corrode cement; wells are most likely leakage pathway"}, {"rank": 3, "fep_id": "2.1.10", "name": "Overpressuring", "priority": "CRITICAL", "category": "CO\u2082 Storage", "pathway": "Pressure-induced fracturing", "objective": "Maintain pressure below fracture gradient", "indicator": "Reservoir pressure vs MAIP", "evidence": "Pressure consistently below 90% MAIP", "safety": "Hydraulic fracturing of cap rock creates permanent leakage pathway"}, {"rank": 4, "fep_id": "7.1.1", "name": "Loss of Containment", "priority": "CRITICAL", "category": "Impacts", "pathway": "Any unplanned CO\u2082 escape", "objective": "Detect any containment breach", "indicator": "Multi-parameter anomaly detection", "evidence": "No anomalous signals across monitoring network", "safety": "Ultimate failure mode triggering all downstream environmental/health impacts"}, {"rank": 5, "fep_id": "3.2.6", "name": "Induced Seismicity", "priority": "HIGH", "category": "CO\u2082 Properties", "pathway": "Fault reactivation", "objective": "Monitor microseismic activity", "indicator": "Seismic event magnitude, frequency, location", "evidence": "No events above M2.0 or trending toward critical fault", "safety": "Fault reactivation due to injection pressure; public safety and regulatory concern"}, {"rank": 6, "fep_id": "3.3.2", "name": "Buoyancy-driven Flow", "priority": "HIGH", "category": "CO\u2082 Properties", "pathway": "Vertical CO\u2082 migration", "objective": "Track plume migration extent", "indicator": "Plume edge position vs predicted", "evidence": "Plume within modeled containment boundary", "safety": "CO\u2082 naturally migrates upward; fundamental driver of escape risk"}, {"rank": 7, "fep_id": "4.1.11", "name": "Fractures and Faults", "priority": "HIGH", "category": "Geosphere", "pathway": "Along-fault migration", "objective": "Monitor fault zone behavior", "indicator": "Fault-zone pressure, seismicity near faults", "evidence": "No anomalous activity along mapped faults", "safety": "Natural conduits for CO\u2082 migration; may be undetected prior to injection"}, {"rank": 8, "fep_id": "4.1.12", "name": "Undetected Geological Features", "priority": "HIGH", "category": "Geosphere", "pathway": "Unknown migration pathway", "objective": "Reduce geological uncertainty", "indicator": "Seismic anomalies, unexpected plume geometry", "evidence": "Plume conforms to geological model predictions", "safety": "Unknown faults/fractures are key uncertainty in storage integrity"}, {"rank": 9, "fep_id": "5.2.4", "name": "Orphan Wells", "priority": "HIGH", "category": "Boreholes", "pathway": "Along abandoned wellbore", "objective": "Monitor legacy well areas", "indicator": "Surface CO\u2082 flux, soil gas anomaly near wells", "evidence": "No anomalous CO\u2082 flux near legacy well locations", "safety": "Old wells with lost records are uncharacterised leakage pathways"}, {"rank": 10, "fep_id": "7.2.1", "name": "Groundwater Contamination", "priority": "HIGH", "category": "Impacts", "pathway": "CO\u2082 or brine into aquifer", "objective": "Protect groundwater quality", "indicator": "pH, TDS, dissolved CO\u2082, trace metals", "evidence": "Groundwater chemistry within baseline range", "safety": "pH reduction and heavy metal mobilisation threaten drinking water"}, {"rank": 11, "fep_id": "1.1.3", "name": "Natural Seismicity", "priority": "HIGH", "category": "External Factors", "pathway": "Seismically-induced fractures", "objective": "Distinguish natural vs induced", "indicator": "Regional seismicity, event mechanism", "evidence": "No change in seismic hazard profile", "safety": "Tectonic earthquakes can disrupt storage integrity and open fractures"}, {"rank": 12, "fep_id": "3.2.1", "name": "Cap Rock Pressurisation", "priority": "HIGH", "category": "CO\u2082 Properties", "pathway": "Pressure-driven seal breach", "objective": "Monitor caprock stress state", "indicator": "Pore pressure at seal, tilt, deformation", "evidence": "Seal pore pressure stable, no microseismic at seal", "safety": "Pressure build-up challenges cap rock mechanical integrity"}, {"rank": 13, "fep_id": "3.2.13.1", "name": "Mineral Dissolution/Precipitation", "priority": "MODERATE", "category": "CO\u2082 Properties", "pathway": "Chemically-altered seal", "objective": "Track geochemical changes", "indicator": "Fluid chemistry evolution, pH, alkalinity", "evidence": "Geochemical trends consistent with model", "safety": "Can reduce or enhance cap rock permeability over long timescales"}, {"rank": 14, "fep_id": "1.3.5", "name": "Future Drilling Activities", "priority": "MODERATE", "category": "External Factors", "pathway": "Future wellbore penetration", "objective": "Maintain site records", "indicator": "Administrative controls", "evidence": "Active site stewardship and record-keeping", "safety": "Inadvertent penetration of storage complex by future drillers"}, {"rank": 15, "fep_id": "7.4.1", "name": "Health Effects of CO\u2082", "priority": "MODERATE", "category": "Impacts", "pathway": "Surface CO\u2082 accumulation", "objective": "Monitor surface CO\u2082 levels", "indicator": "Atmospheric CO\u2082 concentration", "evidence": "No elevated CO\u2082 at receptor locations", "safety": "Asphyxiation risk in low-lying areas near surface leakage"}, {"rank": 16, "fep_id": "3.3.1.1", "name": "Fault Valving", "priority": "MODERATE", "category": "CO\u2082 Properties", "pathway": "Episodic fault release", "objective": "Detect sudden pressure changes", "indicator": "Pressure transient, microseismicity burst", "evidence": "No episodic pressure anomalies near faults", "safety": "Episodic sudden release through fault systems is hard to predict"}, {"rank": 17, "fep_id": "7.2.3", "name": "Atmospheric Release", "priority": "MODERATE", "category": "Impacts", "pathway": "Surface venting", "objective": "Detect surface CO\u2082 anomaly", "indicator": "Atmospheric CO\u2082, soil gas flux", "evidence": "No above-background surface CO\u2082 flux", "safety": "Negates climate benefit of CCS; local asphyxiation hazard"}, {"rank": 18, "fep_id": "3.2.4", "name": "Displaced Saline Fluids", "priority": "MODERATE", "category": "CO\u2082 Properties", "pathway": "Lateral brine displacement", "objective": "Monitor formation fluid movement", "indicator": "Above-zone TDS, chloride, pressure", "evidence": "No brine displacement into protected aquifers", "safety": "Displaced brine may contaminate shallow aquifers laterally"}, {"rank": 19, "fep_id": "3.2.7", "name": "Subsidence or Uplift", "priority": "MODERATE", "category": "CO\u2082 Properties", "pathway": "Surface deformation", "objective": "Track ground movement", "indicator": "InSAR displacement, tiltmeter data", "evidence": "Deformation within predicted range", "safety": "Ground surface deformation from injection pressure changes"}, {"rank": 20, "fep_id": "2.1.2", "name": "Injection Rate Issues", "priority": "MODERATE", "category": "CO\u2082 Storage", "pathway": "Rate-induced overpressure", "objective": "Track injection performance", "indicator": "Injection pressure, rate, cumulative volume", "evidence": "Injection parameters within design envelope", "safety": "High injection rates may cause hydrofracturing or premature migration"}, {"rank": 21, "fep_id": "3.2.8", "name": "Thermal Effects (Joule-Thomson)", "priority": "MODERATE", "category": "CO\u2082 Properties", "pathway": "Wellbore thermal anomaly", "objective": "Monitor near-wellbore temperature", "indicator": "Temperature change at injection interval and along wellbore", "evidence": "Temperature profile within thermal-model prediction", "safety": "Cooling/heating from CO\u2082 expansion can degrade cement, casing, and near-wellbore stress, masking or mimicking leakage signatures"}, {"rank": 22, "fep_id": "3.2.9", "name": "Geochemical Reactions (Formation)", "priority": "MODERATE", "category": "CO\u2082 Properties", "pathway": "In-situ fluid-rock interaction", "objective": "Track reservoir geochemistry evolution", "indicator": "Brine pH, dissolved CO\u2082, cation/anion ratios", "evidence": "Geochemical trends consistent with reactive transport model", "safety": "Mineral dissolution/precipitation alters porosity, permeability, and seal integrity over project life"}];
+const TECHS = [{"id": "DHPG", "name": "Downhole Pressure Gauges (Permanent)", "target": "Reservoir pressure", "detection_threshold": "\u00b10.01 MPa", "depth_range": "500-5000m", "spatial": "Point (wellbore)", "temporal": "Continuous (1 Hz)", "revisit": "Continuous", "contrast": "None required", "constraints": "High T/P environment; gauge reliability", "capex": 400.0, "opex": 50.0, "trl": 9, "timeliness": 10, "regulatory": 9, "phase_early": true, "phase_steady": true, "fep_coverage": ["2.1.10", "3.2.1", "3.3.2", "7.1.1", "2.1.2"]}, {"id": "4DSEIS", "name": "Time-Lapse (4D) Seismic", "target": "Plume extent & migration", "detection_threshold": "~5% CO\u2082 saturation change", "depth_range": "500-4000m", "spatial": "10-25m lateral", "temporal": "Survey interval", "revisit": "Every 1-3 years", "contrast": "Acoustic impedance contrast", "constraints": "Surface access; cost-intensive", "capex": 3000.0, "opex": 800.0, "trl": 8, "timeliness": 4, "regulatory": 10, "phase_early": true, "phase_steady": true, "fep_coverage": ["3.3.2", "4.1.11", "4.1.12", "7.1.1", "3.2.4"]}, {"id": "USEIS", "name": "Microseismic Monitoring Array", "target": "Induced seismicity", "detection_threshold": "M -2.0 to M -1.0", "depth_range": "500-5000m", "spatial": "10-50m location accuracy", "temporal": "Continuous", "revisit": "Continuous", "contrast": "Seismic wave generation", "constraints": "Requires monitoring well(s)", "capex": 800.0, "opex": 150.0, "trl": 8, "timeliness": 10, "regulatory": 9, "phase_early": true, "phase_steady": true, "fep_coverage": ["3.2.6", "1.1.3", "4.1.11", "3.3.1.1", "3.2.1"]}, {"id": "DHFS", "name": "Downhole Fluid Sampling", "target": "Formation chemistry", "detection_threshold": "pH \u00b10.1, CO\u2082 \u00b10.5 mol%", "depth_range": "500-5000m", "spatial": "Point (well interval)", "temporal": "Weekly-monthly", "revisit": "Weekly-monthly", "contrast": "Geochemical change", "constraints": "Requires monitoring well", "capex": 600.0, "opex": 100.0, "trl": 7, "timeliness": 7, "regulatory": 8, "phase_early": true, "phase_steady": true, "fep_coverage": ["3.2.13.1", "7.2.1", "3.2.4", "3.2.9"]}, {"id": "ANNP", "name": "Annulus Pressure Monitoring", "target": "Well integrity", "detection_threshold": "\u00b10.05 MPa", "depth_range": "All cased intervals", "spatial": "Per well annulus", "temporal": "Continuous", "revisit": "Continuous", "contrast": "None required", "constraints": "Requires instrumented wellhead", "capex": 100.0, "opex": 20.0, "trl": 9, "timeliness": 10, "regulatory": 9, "phase_early": true, "phase_steady": true, "fep_coverage": ["5.2.2", "5.2.4", "7.1.1"]}, {"id": "CBL", "name": "Cement Bond Logs (CBL/VDL/USIT)", "target": "Cement integrity", "detection_threshold": "Bond quality rating", "depth_range": "All cemented intervals", "spatial": "0.3-1m vertical", "temporal": "Survey interval", "revisit": "Every 1-5 years", "contrast": "Cement acoustic impedance", "constraints": "Requires well intervention", "capex": 50.0, "opex": 80.0, "trl": 9, "timeliness": 3, "regulatory": 8, "phase_early": true, "phase_steady": true, "fep_coverage": ["5.2.2", "5.2.4"]}, {"id": "SOIL", "name": "Soil Gas Monitoring", "target": "Surface CO\u2082 flux", "detection_threshold": "50-100 ppm above background", "depth_range": "Surface to 2m", "spatial": "Station spacing 50-500m", "temporal": "Continuous or periodic", "revisit": "Weekly-quarterly", "contrast": "CO\u2082 vs background", "constraints": "Onshore only; seasonal corrections", "capex": 200.0, "opex": 60.0, "trl": 8, "timeliness": 6, "regulatory": 8, "phase_early": true, "phase_steady": true, "fep_coverage": ["5.2.4", "7.2.3", "7.4.1", "7.1.1"]}, {"id": "GWMW", "name": "Groundwater Monitoring Wells", "target": "Aquifer water quality", "detection_threshold": "pH \u00b10.05, TDS \u00b15%", "depth_range": "50-500m (above-zone)", "spatial": "Per monitoring well", "temporal": "Quarterly", "revisit": "Quarterly", "contrast": "Geochemical baseline deviation", "constraints": "Requires dedicated wells", "capex": 350.0, "opex": 80.0, "trl": 9, "timeliness": 5, "regulatory": 9, "phase_early": true, "phase_steady": true, "fep_coverage": ["7.2.1", "3.2.4", "7.1.1"]}, {"id": "INSAR", "name": "InSAR Surface Deformation", "target": "Ground uplift/subsidence", "detection_threshold": "1-5 mm/yr", "depth_range": "Surface", "spatial": "20-100m", "temporal": "6-24 day repeat", "revisit": "Every 6-24 days", "contrast": "Surface deformation signal", "constraints": "Vegetation, snow, atmosphere", "capex": 100.0, "opex": 120.0, "trl": 8, "timeliness": 7, "regulatory": 7, "phase_early": true, "phase_steady": true, "fep_coverage": ["3.2.7", "2.1.10", "3.2.1", "3.2.6"]}, {"id": "GRAV", "name": "Time-Lapse Gravity Survey", "target": "CO\u2082 mass in place", "detection_threshold": "5-10 \u00b5Gal (\u22480.2 Mt)", "depth_range": "500-3000m", "spatial": "100-500m station spacing", "temporal": "Survey interval", "revisit": "Annually", "contrast": "Density contrast (brine\u2192CO\u2082)", "constraints": "Water table, tides; precise leveling", "capex": 200.0, "opex": 150.0, "trl": 7, "timeliness": 4, "regulatory": 7, "phase_early": false, "phase_steady": true, "fep_coverage": ["3.3.2", "7.1.1", "3.2.4"]}, {"id": "TRCR", "name": "Geochemical Tracers", "target": "CO\u2082 migration pathway", "detection_threshold": "ppt to ppb level", "depth_range": "Injection to surface", "spatial": "Sampled at wells", "temporal": "Event-based", "revisit": "Semi-annual", "contrast": "Tracer vs background", "constraints": "Tracer injection + lab analysis", "capex": 150.0, "opex": 60.0, "trl": 7, "timeliness": 5, "regulatory": 7, "phase_early": true, "phase_steady": true, "fep_coverage": ["3.3.2", "5.2.2", "5.2.4", "7.1.1"]}, {"id": "EM", "name": "Electromagnetic (CSEM/ERT)", "target": "CO\u2082 saturation distribution", "detection_threshold": "5-10% saturation change", "depth_range": "500-3000m", "spatial": "50-200m", "temporal": "Survey interval", "revisit": "Every 1-2 years", "contrast": "Resistivity change", "constraints": "Conductive overburden limits depth", "capex": 500.0, "opex": 200.0, "trl": 6, "timeliness": 4, "regulatory": 6, "phase_early": true, "phase_steady": true, "fep_coverage": ["3.3.2", "4.1.12", "3.2.4"]}, {"id": "DTS", "name": "Distributed Temperature Sensing", "target": "Wellbore thermal anomalies", "detection_threshold": "0.01\u00b0C resolution", "depth_range": "Full well depth", "spatial": "1m along fiber", "temporal": "Continuous", "revisit": "Continuous", "contrast": "Temperature from CO\u2082 flow", "constraints": "Fiber optic in well", "capex": 300.0, "opex": 40.0, "trl": 7, "timeliness": 9, "regulatory": 7, "phase_early": true, "phase_steady": true, "fep_coverage": ["5.2.2", "3.2.8", "2.1.10"]}, {"id": "DAS", "name": "Distributed Acoustic Sensing", "target": "Seismic + flow noise", "detection_threshold": "Varies with source", "depth_range": "Full well depth", "spatial": "1-10m along fiber", "temporal": "Continuous passive", "revisit": "Continuous / annual VSP", "contrast": "Acoustic wave changes", "constraints": "Fiber optic; coupling quality", "capex": 350.0, "opex": 50.0, "trl": 6, "timeliness": 8, "regulatory": 6, "phase_early": true, "phase_steady": true, "fep_coverage": ["3.2.6", "4.1.11", "3.3.2", "5.2.2"]}, {"id": "INJD", "name": "Injection Well Data Analysis", "target": "Injectivity, operations", "detection_threshold": "Rate \u00b11%, P \u00b10.1 MPa", "depth_range": "Injection interval", "spatial": "Per injection well", "temporal": "Continuous", "revisit": "Continuous", "contrast": "None required", "constraints": "Standard instrumentation", "capex": 50.0, "opex": 20.0, "trl": 9, "timeliness": 10, "regulatory": 9, "phase_early": true, "phase_steady": true, "fep_coverage": ["2.1.10", "2.1.2", "7.1.1"]}, {"id": "ABZN", "name": "Above-Zone Pressure & Temperature", "target": "Caprock seal verification", "detection_threshold": "\u00b10.01 MPa, \u00b10.1\u00b0C", "depth_range": "Above seal", "spatial": "Point (monitoring well)", "temporal": "Continuous-weekly", "revisit": "Continuous-weekly", "contrast": "P/T change across seal", "constraints": "Requires above-zone well", "capex": 500.0, "opex": 60.0, "trl": 8, "timeliness": 9, "regulatory": 9, "phase_early": true, "phase_steady": true, "fep_coverage": ["4.1.6", "7.1.1", "3.2.1", "3.3.2"]}, {"id": "SFWC", "name": "Seafloor & Water Column", "target": "Marine leak detection", "detection_threshold": "10-50 ppm dissolved CO\u2082", "depth_range": "Seabed to surface", "spatial": "Station or AUV survey", "temporal": "Continuous-annual", "revisit": "Continuous / annual survey", "contrast": "CO\u2082/pH vs marine baseline", "constraints": "Offshore only; biofouling", "capex": 600.0, "opex": 200.0, "trl": 7, "timeliness": 6, "regulatory": 8, "phase_early": true, "phase_steady": true, "fep_coverage": ["7.2.5", "7.1.1", "5.2.4"]}, {"id": "AOR-WELLREG", "name": "Area-of-Review Well Registry & Drilling Surveillance", "target": "Future drilling permits & legacy well inventory", "detection_threshold": "Permit screening; well-record reconciliation", "depth_range": "All depths within Area of Review", "spatial": "Area of Review polygon", "temporal": "Annual review / continuous registry", "revisit": "Annual review", "contrast": "Registry vs new permit applications", "constraints": "Administrative control; requires regulatory partnership and data-sharing agreements", "capex": 30.0, "opex": 12.0, "trl": 9, "timeliness": 8, "regulatory": 10, "phase_early": true, "phase_steady": true, "fep_coverage": ["1.3.5", "5.2.4"]}];
+const TECH_ICONS = {"DHPG": "<svg viewBox=\"0 0 40 40\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"16\" y=\"3\" width=\"8\" height=\"34\" fill=\"#e0e7ee\" stroke=\"#0a4d68\" stroke-width=\"1.2\"/><rect x=\"14\" y=\"3\" width=\"12\" height=\"3\" fill=\"#0a4d68\"/><circle cx=\"20\" cy=\"20\" r=\"6\" fill=\"#fff\" stroke=\"#0a4d68\" stroke-width=\"1.2\"/><line x1=\"20\" y1=\"20\" x2=\"23\" y2=\"16\" stroke=\"#c0392b\" stroke-width=\"1.5\"/><circle cx=\"20\" cy=\"20\" r=\"1\" fill=\"#0a4d68\"/><line x1=\"20\" y1=\"14\" x2=\"20\" y2=\"15\" stroke=\"#0a4d68\"/><line x1=\"20\" y1=\"25\" x2=\"20\" y2=\"26\" stroke=\"#0a4d68\"/></svg>", "4DSEIS": "<svg viewBox=\"0 0 40 40\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M2,8 Q10,3 20,8 T38,8\" stroke=\"#0a4d68\" stroke-width=\"1.5\" fill=\"none\"/><path d=\"M2,16 Q10,11 20,16 T38,16\" stroke=\"#088395\" stroke-width=\"1.5\" fill=\"none\"/><path d=\"M2,24 Q10,19 20,24 T38,24\" stroke=\"#05bfdb\" stroke-width=\"1.5\" fill=\"none\"/><path d=\"M2,32 Q10,27 20,32 T38,32\" stroke=\"#088395\" stroke-width=\"1.5\" fill=\"none\"/><circle cx=\"6\" cy=\"38\" r=\"1.5\" fill=\"#c0392b\"/><circle cx=\"20\" cy=\"38\" r=\"1.5\" fill=\"#c0392b\"/><circle cx=\"34\" cy=\"38\" r=\"1.5\" fill=\"#c0392b\"/></svg>", "USEIS": "<svg viewBox=\"0 0 40 40\" xmlns=\"http://www.w3.org/2000/svg\"><line x1=\"2\" y1=\"20\" x2=\"9\" y2=\"20\" stroke=\"#0a4d68\" stroke-width=\"1.5\"/><polyline points=\"9,20 12,8 15,32 18,12 21,28 24,16 27,22 30,20 38,20\" stroke=\"#c0392b\" stroke-width=\"1.7\" fill=\"none\"/><circle cx=\"6\" cy=\"6\" r=\"2\" fill=\"#c0392b\"/><text x=\"10\" y=\"9\" font-size=\"6\" fill=\"#0a4d68\">M-1</text></svg>", "DHFS": "<svg viewBox=\"0 0 40 40\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M14,3 L14,30 Q14,36 20,36 Q26,36 26,30 L26,3\" stroke=\"#0a4d68\" stroke-width=\"1.3\" fill=\"none\"/><path d=\"M14,22 L26,22 L26,30 Q26,34 20,34 Q14,34 14,30 Z\" fill=\"#05bfdb\"/><line x1=\"12\" y1=\"3\" x2=\"28\" y2=\"3\" stroke=\"#0a4d68\" stroke-width=\"2\"/><circle cx=\"18\" cy=\"27\" r=\"0.8\" fill=\"#fff\"/><circle cx=\"22\" cy=\"29\" r=\"0.8\" fill=\"#fff\"/></svg>", "ANNP": "<svg viewBox=\"0 0 40 40\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"20\" cy=\"20\" r=\"17\" fill=\"#f5e6d3\" stroke=\"#0a4d68\" stroke-width=\"1.2\"/><circle cx=\"20\" cy=\"20\" r=\"12\" fill=\"#e0e7ee\" stroke=\"#088395\" stroke-width=\"1.2\"/><circle cx=\"20\" cy=\"20\" r=\"7\" fill=\"#05bfdb\" stroke=\"#0a4d68\" stroke-width=\"1.2\"/><circle cx=\"20\" cy=\"20\" r=\"2\" fill=\"#0a4d68\"/><line x1=\"20\" y1=\"20\" x2=\"25\" y2=\"15\" stroke=\"#c0392b\" stroke-width=\"1.3\"/></svg>", "CBL": "<svg viewBox=\"0 0 40 40\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"11\" y=\"3\" width=\"18\" height=\"34\" fill=\"#f5e6d3\" stroke=\"#0a4d68\" stroke-width=\"1\"/><rect x=\"16\" y=\"3\" width=\"8\" height=\"34\" fill=\"#e0e7ee\" stroke=\"#0a4d68\" stroke-width=\"1\"/><line x1=\"11\" y1=\"10\" x2=\"29\" y2=\"10\" stroke=\"#c0392b\" stroke-dasharray=\"2,1.5\"/><line x1=\"11\" y1=\"18\" x2=\"29\" y2=\"18\" stroke=\"#c0392b\" stroke-dasharray=\"2,1.5\"/><line x1=\"11\" y1=\"26\" x2=\"29\" y2=\"26\" stroke=\"#c0392b\" stroke-dasharray=\"2,1.5\"/><line x1=\"11\" y1=\"33\" x2=\"29\" y2=\"33\" stroke=\"#c0392b\" stroke-dasharray=\"2,1.5\"/></svg>", "SOIL": "<svg viewBox=\"0 0 40 40\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"0\" y=\"22\" width=\"40\" height=\"18\" fill=\"#8b6f47\"/><line x1=\"0\" y1=\"22\" x2=\"40\" y2=\"22\" stroke=\"#0a4d68\" stroke-width=\"1.5\"/><line x1=\"0\" y1=\"22\" x2=\"40\" y2=\"22\" stroke=\"#27ae60\" stroke-width=\"0.5\" stroke-dasharray=\"2,2\" transform=\"translate(0,-1)\"/><circle cx=\"9\" cy=\"14\" r=\"2\" fill=\"#05bfdb\" opacity=\"0.8\"/><circle cx=\"20\" cy=\"9\" r=\"2.5\" fill=\"#05bfdb\" opacity=\"0.8\"/><circle cx=\"31\" cy=\"13\" r=\"2\" fill=\"#05bfdb\" opacity=\"0.8\"/><line x1=\"9\" y1=\"22\" x2=\"9\" y2=\"17\" stroke=\"#05bfdb\" stroke-dasharray=\"1,1\"/><line x1=\"20\" y1=\"22\" x2=\"20\" y2=\"13\" stroke=\"#05bfdb\" stroke-dasharray=\"1,1\"/><line x1=\"31\" y1=\"22\" x2=\"31\" y2=\"16\" stroke=\"#05bfdb\" stroke-dasharray=\"1,1\"/></svg>", "GWMW": "<svg viewBox=\"0 0 40 40\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"0\" y=\"20\" width=\"40\" height=\"20\" fill=\"#a3c4dc\"/><line x1=\"0\" y1=\"20\" x2=\"40\" y2=\"20\" stroke=\"#0a4d68\" stroke-width=\"1.2\"/><rect x=\"16\" y=\"6\" width=\"8\" height=\"32\" fill=\"#e0e7ee\" stroke=\"#0a4d68\" stroke-width=\"1\"/><rect x=\"13\" y=\"3\" width=\"14\" height=\"4\" fill=\"#0a4d68\"/><path d=\"M2,28 Q6,30 10,28\" stroke=\"#fff\" fill=\"none\" opacity=\"0.7\"/><path d=\"M28,32 Q32,34 36,32\" stroke=\"#fff\" fill=\"none\" opacity=\"0.7\"/></svg>", "INSAR": "<svg viewBox=\"0 0 40 40\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"14\" y=\"3\" width=\"12\" height=\"6\" fill=\"#0a4d68\"/><rect x=\"3\" y=\"5\" width=\"9\" height=\"2\" fill=\"#088395\"/><rect x=\"28\" y=\"5\" width=\"9\" height=\"2\" fill=\"#088395\"/><line x1=\"20\" y1=\"9\" x2=\"20\" y2=\"27\" stroke=\"#c0392b\" stroke-width=\"1.2\" stroke-dasharray=\"2,1.5\"/><polygon points=\"20,27 17,23 23,23\" fill=\"#c0392b\"/><rect x=\"0\" y=\"30\" width=\"40\" height=\"10\" fill=\"#8b6f47\"/><line x1=\"0\" y1=\"30\" x2=\"40\" y2=\"30\" stroke=\"#0a4d68\" stroke-width=\"1\"/><path d=\"M10,30 L18,30 L18,28 L24,28 L24,30 L30,30\" stroke=\"#27ae60\" fill=\"none\" stroke-width=\"1\"/></svg>", "GRAV": "<svg viewBox=\"0 0 40 40\" xmlns=\"http://www.w3.org/2000/svg\"><line x1=\"20\" y1=\"4\" x2=\"20\" y2=\"34\" stroke=\"#0a4d68\" stroke-width=\"2\"/><line x1=\"5\" y1=\"13\" x2=\"35\" y2=\"13\" stroke=\"#0a4d68\" stroke-width=\"2\"/><line x1=\"5\" y1=\"13\" x2=\"5\" y2=\"18\" stroke=\"#0a4d68\" stroke-width=\"1\"/><line x1=\"35\" y1=\"13\" x2=\"35\" y2=\"18\" stroke=\"#0a4d68\" stroke-width=\"1\"/><path d=\"M0,18 L10,18 L8,28 L2,28 Z\" fill=\"#05bfdb\" stroke=\"#0a4d68\"/><path d=\"M30,18 L40,18 L38,28 L32,28 Z\" fill=\"#05bfdb\" stroke=\"#0a4d68\"/><circle cx=\"20\" cy=\"36\" r=\"2.5\" fill=\"#0a4d68\"/><text x=\"2\" y=\"26\" font-size=\"5\" fill=\"#fff\" font-weight=\"bold\">g</text></svg>", "TRCR": "<svg viewBox=\"0 0 40 40\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"11\" cy=\"12\" r=\"4\" fill=\"#05bfdb\" stroke=\"#0a4d68\" stroke-width=\"1\"/><circle cx=\"29\" cy=\"14\" r=\"4\" fill=\"#088395\" stroke=\"#0a4d68\" stroke-width=\"1\"/><circle cx=\"20\" cy=\"28\" r=\"4.5\" fill=\"#0a4d68\"/><circle cx=\"9\" cy=\"28\" r=\"3\" fill=\"#16a085\" stroke=\"#0a4d68\" stroke-width=\"1\"/><circle cx=\"32\" cy=\"30\" r=\"3\" fill=\"#16a085\" stroke=\"#0a4d68\" stroke-width=\"1\"/><line x1=\"14\" y1=\"14\" x2=\"25\" y2=\"14\" stroke=\"#0a4d68\" stroke-width=\"1\"/><line x1=\"13\" y1=\"15\" x2=\"18\" y2=\"24\" stroke=\"#0a4d68\" stroke-width=\"1\"/><line x1=\"27\" y1=\"17\" x2=\"22\" y2=\"24\" stroke=\"#0a4d68\" stroke-width=\"1\"/><line x1=\"17\" y1=\"29\" x2=\"22\" y2=\"29\" stroke=\"#0a4d68\" stroke-width=\"1\"/><line x1=\"24\" y1=\"29\" x2=\"29\" y2=\"29\" stroke=\"#0a4d68\" stroke-width=\"1\"/></svg>", "EM": "<svg viewBox=\"0 0 40 40\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M2,18 Q7,8 12,18 T22,18 T32,18 T42,18\" stroke=\"#05bfdb\" stroke-width=\"2\" fill=\"none\"/><path d=\"M2,28 Q7,18 12,28 T22,28 T32,28 T42,28\" stroke=\"#088395\" stroke-width=\"1.5\" fill=\"none\" opacity=\"0.7\"/><line x1=\"3\" y1=\"18\" x2=\"3\" y2=\"6\" stroke=\"#c0392b\" stroke-width=\"1.5\"/><polygon points=\"3,6 1,9 5,9\" fill=\"#c0392b\"/><line x1=\"37\" y1=\"18\" x2=\"37\" y2=\"6\" stroke=\"#c0392b\" stroke-width=\"1.5\"/><polygon points=\"37,6 35,9 39,9\" fill=\"#c0392b\"/><circle cx=\"20\" cy=\"35\" r=\"2\" fill=\"#0a4d68\"/></svg>", "DTS": "<svg viewBox=\"0 0 40 40\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"17\" y=\"4\" width=\"6\" height=\"22\" fill=\"#fff\" stroke=\"#0a4d68\" stroke-width=\"1.2\" rx=\"3\"/><circle cx=\"20\" cy=\"32\" r=\"6\" fill=\"#c0392b\" stroke=\"#0a4d68\" stroke-width=\"1.2\"/><rect x=\"18\" y=\"14\" width=\"4\" height=\"14\" fill=\"#c0392b\"/><line x1=\"23\" y1=\"9\" x2=\"27\" y2=\"9\" stroke=\"#0a4d68\" stroke-width=\"1\"/><line x1=\"23\" y1=\"15\" x2=\"27\" y2=\"15\" stroke=\"#0a4d68\" stroke-width=\"1\"/><line x1=\"23\" y1=\"21\" x2=\"27\" y2=\"21\" stroke=\"#0a4d68\" stroke-width=\"1\"/><text x=\"28\" y=\"11\" font-size=\"4\" fill=\"#0a4d68\">\u00b0C</text></svg>", "DAS": "<svg viewBox=\"0 0 40 40\" xmlns=\"http://www.w3.org/2000/svg\"><line x1=\"2\" y1=\"20\" x2=\"38\" y2=\"20\" stroke=\"#0a4d68\" stroke-width=\"2.5\"/><circle cx=\"11\" cy=\"20\" r=\"8\" fill=\"none\" stroke=\"#05bfdb\" stroke-width=\"1\" opacity=\"0.5\"/><circle cx=\"11\" cy=\"20\" r=\"5\" fill=\"none\" stroke=\"#05bfdb\" stroke-width=\"1\" opacity=\"0.7\"/><circle cx=\"11\" cy=\"20\" r=\"2\" fill=\"#05bfdb\"/><circle cx=\"25\" cy=\"20\" r=\"8\" fill=\"none\" stroke=\"#088395\" stroke-width=\"1\" opacity=\"0.5\"/><circle cx=\"25\" cy=\"20\" r=\"5\" fill=\"none\" stroke=\"#088395\" stroke-width=\"1\" opacity=\"0.7\"/><circle cx=\"25\" cy=\"20\" r=\"2\" fill=\"#088395\"/><circle cx=\"35\" cy=\"20\" r=\"3\" fill=\"none\" stroke=\"#0a4d68\" stroke-width=\"1\"/></svg>", "INJD": "<svg viewBox=\"0 0 40 40\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"0\" y=\"26\" width=\"40\" height=\"14\" fill=\"#8b6f47\"/><line x1=\"0\" y1=\"26\" x2=\"40\" y2=\"26\" stroke=\"#0a4d68\" stroke-width=\"1.5\"/><line x1=\"20\" y1=\"6\" x2=\"20\" y2=\"30\" stroke=\"#c0392b\" stroke-width=\"3\"/><polygon points=\"13,24 20,32 27,24\" fill=\"#c0392b\"/><text x=\"3\" y=\"11\" font-size=\"6\" fill=\"#0a4d68\" font-weight=\"bold\">CO\u2082</text><circle cx=\"32\" cy=\"9\" r=\"2\" fill=\"#0a4d68\"/><line x1=\"32\" y1=\"11\" x2=\"32\" y2=\"14\" stroke=\"#0a4d68\"/></svg>", "ABZN": "<svg viewBox=\"0 0 40 40\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"0\" y=\"2\" width=\"40\" height=\"6\" fill=\"#a3c4dc\"/><rect x=\"0\" y=\"10\" width=\"40\" height=\"6\" fill=\"#5d6d7e\" stroke=\"#0a4d68\" stroke-width=\"0.5\"/><pattern id=\"hatch\" patternUnits=\"userSpaceOnUse\" width=\"4\" height=\"4\"><line x1=\"0\" y1=\"0\" x2=\"0\" y2=\"4\" stroke=\"#fff\" stroke-width=\"0.5\"/></pattern><rect x=\"0\" y=\"10\" width=\"40\" height=\"6\" fill=\"url(#hatch)\" opacity=\"0.4\"/><rect x=\"0\" y=\"18\" width=\"40\" height=\"20\" fill=\"#e8d4a3\"/><circle cx=\"20\" cy=\"5\" r=\"2\" fill=\"#c0392b\"/><line x1=\"20\" y1=\"5\" x2=\"20\" y2=\"10\" stroke=\"#c0392b\" stroke-width=\"1\"/><text x=\"11\" y=\"15\" font-size=\"4\" fill=\"#fff\" font-weight=\"bold\">SEAL</text><circle cx=\"20\" cy=\"28\" r=\"3\" fill=\"#05bfdb\" opacity=\"0.7\"/></svg>", "SFWC": "<svg viewBox=\"0 0 40 40\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"0\" y=\"2\" width=\"40\" height=\"26\" fill=\"#a3c4dc\"/><path d=\"M0,6 Q10,2 20,6 T40,6\" stroke=\"#0a4d68\" stroke-width=\"1\" fill=\"none\"/><path d=\"M0,12 Q10,8 20,12 T40,12\" stroke=\"#088395\" stroke-width=\"0.8\" fill=\"none\" opacity=\"0.6\"/><rect x=\"0\" y=\"28\" width=\"40\" height=\"12\" fill=\"#8b6f47\"/><line x1=\"0\" y1=\"28\" x2=\"40\" y2=\"28\" stroke=\"#0a4d68\" stroke-width=\"1\"/><circle cx=\"12\" cy=\"22\" r=\"2\" fill=\"#c0392b\"/><circle cx=\"28\" cy=\"24\" r=\"2\" fill=\"#c0392b\"/><line x1=\"12\" y1=\"22\" x2=\"12\" y2=\"28\" stroke=\"#c0392b\" stroke-dasharray=\"1,1\"/><line x1=\"28\" y1=\"24\" x2=\"28\" y2=\"28\" stroke=\"#c0392b\" stroke-dasharray=\"1,1\"/><circle cx=\"20\" cy=\"18\" r=\"1.2\" fill=\"#fff\" opacity=\"0.8\"/><circle cx=\"20\" cy=\"14\" r=\"1\" fill=\"#fff\" opacity=\"0.6\"/></svg>", "AOR-WELLREG": "<svg viewBox=\"0 0 40 40\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"8\" y=\"4\" width=\"24\" height=\"32\" fill=\"#fff\" stroke=\"#0a4d68\" stroke-width=\"1.4\" rx=\"1\"/><line x1=\"12\" y1=\"10\" x2=\"28\" y2=\"10\" stroke=\"#0a4d68\" stroke-width=\"0.8\"/><line x1=\"12\" y1=\"14\" x2=\"28\" y2=\"14\" stroke=\"#0a4d68\" stroke-width=\"0.8\"/><line x1=\"12\" y1=\"18\" x2=\"24\" y2=\"18\" stroke=\"#0a4d68\" stroke-width=\"0.8\"/><line x1=\"12\" y1=\"22\" x2=\"28\" y2=\"22\" stroke=\"#0a4d68\" stroke-width=\"0.8\"/><line x1=\"12\" y1=\"26\" x2=\"24\" y2=\"26\" stroke=\"#0a4d68\" stroke-width=\"0.8\"/><circle cx=\"28\" cy=\"30\" r=\"5\" fill=\"#c0392b\" stroke=\"#0a4d68\" stroke-width=\"1\"/><text x=\"28\" y=\"32.5\" font-size=\"6\" fill=\"#fff\" text-anchor=\"middle\" font-weight=\"bold\">AoR</text></svg>"};
+
+// FEP -> Monitoring Domain
+const DOMAIN_ICONS = {"Reservoir": "<svg viewBox=\"0 0 60 60\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"0\" y=\"0\" width=\"60\" height=\"18\" fill=\"#e0e7ee\"/><rect x=\"0\" y=\"18\" width=\"60\" height=\"6\" fill=\"#5d6d7e\"/><rect x=\"0\" y=\"24\" width=\"60\" height=\"36\" fill=\"#d4a574\"/><circle cx=\"10\" cy=\"34\" r=\"2\" fill=\"#05bfdb\"/><circle cx=\"22\" cy=\"38\" r=\"2.2\" fill=\"#05bfdb\"/><circle cx=\"34\" cy=\"32\" r=\"2\" fill=\"#05bfdb\"/><circle cx=\"46\" cy=\"40\" r=\"2\" fill=\"#05bfdb\"/><circle cx=\"14\" cy=\"48\" r=\"2\" fill=\"#05bfdb\"/><circle cx=\"30\" cy=\"50\" r=\"2.2\" fill=\"#05bfdb\"/><circle cx=\"44\" cy=\"52\" r=\"2\" fill=\"#05bfdb\"/><circle cx=\"54\" cy=\"44\" r=\"1.8\" fill=\"#05bfdb\"/><text x=\"20\" y=\"13\" font-size=\"6\" fill=\"#0a4d68\" font-weight=\"bold\">OVERBURDEN</text></svg>", "Wellbore": "<svg viewBox=\"0 0 60 60\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"0\" y=\"0\" width=\"60\" height=\"60\" fill=\"#f5e6d3\"/><rect x=\"0\" y=\"0\" width=\"60\" height=\"6\" fill=\"#a3c4dc\"/><rect x=\"22\" y=\"4\" width=\"16\" height=\"5\" fill=\"#0a4d68\"/><rect x=\"20\" y=\"9\" width=\"20\" height=\"3\" fill=\"#5d6d7e\"/><rect x=\"24\" y=\"9\" width=\"12\" height=\"51\" fill=\"#fff\" stroke=\"#0a4d68\" stroke-width=\"1\"/><rect x=\"27\" y=\"9\" width=\"6\" height=\"51\" fill=\"#5d6d7e\"/><rect x=\"28\" y=\"9\" width=\"4\" height=\"51\" fill=\"#e0e7ee\"/><line x1=\"24\" y1=\"20\" x2=\"36\" y2=\"20\" stroke=\"#0a4d68\" stroke-width=\"0.5\"/><line x1=\"24\" y1=\"32\" x2=\"36\" y2=\"32\" stroke=\"#0a4d68\" stroke-width=\"0.5\"/><line x1=\"24\" y1=\"44\" x2=\"36\" y2=\"44\" stroke=\"#0a4d68\" stroke-width=\"0.5\"/><line x1=\"24\" y1=\"56\" x2=\"36\" y2=\"56\" stroke=\"#0a4d68\" stroke-width=\"0.5\"/></svg>", "Caprock/Above-Zone": "<svg viewBox=\"0 0 60 60\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"0\" y=\"0\" width=\"60\" height=\"14\" fill=\"#a3c4dc\"/><rect x=\"0\" y=\"14\" width=\"60\" height=\"20\" fill=\"#5d6d7e\"/><rect x=\"0\" y=\"34\" width=\"60\" height=\"26\" fill=\"#d4a574\"/><pattern id=\"caphatch\" patternUnits=\"userSpaceOnUse\" width=\"6\" height=\"6\"><line x1=\"0\" y1=\"0\" x2=\"6\" y2=\"6\" stroke=\"#fff\" stroke-width=\"0.6\" opacity=\"0.5\"/></pattern><rect x=\"0\" y=\"14\" width=\"60\" height=\"20\" fill=\"url(#caphatch)\"/><text x=\"14\" y=\"27\" font-size=\"8\" fill=\"#fff\" font-weight=\"bold\">CAPROCK</text><line x1=\"30\" y1=\"50\" x2=\"30\" y2=\"38\" stroke=\"#c0392b\" stroke-width=\"2\"/><polygon points=\"27,38 33,38 30,32\" fill=\"#c0392b\"/><circle cx=\"30\" cy=\"48\" r=\"1.5\" fill=\"#05bfdb\"/></svg>", "Near-Surface": "<svg viewBox=\"0 0 60 60\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"0\" y=\"0\" width=\"60\" height=\"18\" fill=\"#a3c4dc\"/><line x1=\"0\" y1=\"18\" x2=\"60\" y2=\"18\" stroke=\"#27ae60\" stroke-width=\"2\"/><rect x=\"0\" y=\"18\" width=\"60\" height=\"20\" fill=\"#8b6f47\"/><rect x=\"0\" y=\"38\" width=\"60\" height=\"22\" fill=\"#a3c4dc\" opacity=\"0.7\"/><line x1=\"0\" y1=\"38\" x2=\"60\" y2=\"38\" stroke=\"#0a4d68\" stroke-dasharray=\"3,2\" stroke-width=\"0.8\"/><path d=\"M5 46 Q10 44 15 46 T25 46\" stroke=\"#0a4d68\" fill=\"none\" stroke-width=\"0.7\"/><path d=\"M30 50 Q35 48 40 50 T50 50\" stroke=\"#0a4d68\" fill=\"none\" stroke-width=\"0.7\"/><path d=\"M10 54 Q15 52 20 54\" stroke=\"#0a4d68\" fill=\"none\" stroke-width=\"0.7\"/><text x=\"14\" y=\"32\" font-size=\"7\" fill=\"#fff\" font-weight=\"bold\">SOIL</text><text x=\"8\" y=\"56\" font-size=\"6\" fill=\"#0a4d68\" font-weight=\"bold\">AQUIFER</text></svg>", "Atmosphere": "<svg viewBox=\"0 0 60 60\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"0\" y=\"0\" width=\"60\" height=\"48\" fill=\"#a3c4dc\"/><circle cx=\"50\" cy=\"10\" r=\"4\" fill=\"#f39c12\"/><line x1=\"50\" y1=\"3\" x2=\"50\" y2=\"5\" stroke=\"#f39c12\" stroke-width=\"1\"/><line x1=\"50\" y1=\"15\" x2=\"50\" y2=\"17\" stroke=\"#f39c12\" stroke-width=\"1\"/><line x1=\"43\" y1=\"10\" x2=\"45\" y2=\"10\" stroke=\"#f39c12\" stroke-width=\"1\"/><line x1=\"55\" y1=\"10\" x2=\"57\" y2=\"10\" stroke=\"#f39c12\" stroke-width=\"1\"/><ellipse cx=\"14\" cy=\"14\" rx=\"9\" ry=\"4\" fill=\"#fff\" opacity=\"0.92\"/><ellipse cx=\"35\" cy=\"22\" rx=\"11\" ry=\"5\" fill=\"#fff\" opacity=\"0.85\"/><rect x=\"0\" y=\"48\" width=\"60\" height=\"12\" fill=\"#27ae60\"/><line x1=\"0\" y1=\"48\" x2=\"60\" y2=\"48\" stroke=\"#0a4d68\" stroke-width=\"0.8\"/><path d=\"M28,48 Q24,40 28,32 Q32,26 28,18 Q26,12 30,5\" stroke=\"#c0392b\" stroke-width=\"1.5\" fill=\"none\" stroke-dasharray=\"2,2\"/><circle cx=\"28\" cy=\"44\" r=\"1.5\" fill=\"#c0392b\" opacity=\"0.8\"/><circle cx=\"27\" cy=\"38\" r=\"1.2\" fill=\"#c0392b\" opacity=\"0.7\"/><circle cx=\"29\" cy=\"30\" r=\"1\" fill=\"#c0392b\" opacity=\"0.6\"/><text x=\"20\" y=\"56\" font-size=\"6\" fill=\"#fff\" font-weight=\"bold\">CO\u2082 escape</text></svg>", "Surface-Deformation": "<svg viewBox=\"0 0 60 60\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"0\" y=\"0\" width=\"60\" height=\"32\" fill=\"#a3c4dc\"/><rect x=\"48\" y=\"3\" width=\"8\" height=\"3\" fill=\"#0a4d68\"/><rect x=\"42\" y=\"4\" width=\"5\" height=\"1.5\" fill=\"#088395\"/><rect x=\"57\" y=\"4\" width=\"3\" height=\"1.5\" fill=\"#088395\"/><line x1=\"52\" y1=\"6\" x2=\"32\" y2=\"22\" stroke=\"#c0392b\" stroke-width=\"0.7\" stroke-dasharray=\"1,1.5\"/><line x1=\"0\" y1=\"32\" x2=\"60\" y2=\"32\" stroke=\"#0a4d68\" stroke-width=\"0.5\" stroke-dasharray=\"2,2\"/><path d=\"M0,36 Q15,28 30,24 Q45,28 60,36 L60,60 L0,60 Z\" fill=\"#8b6f47\"/><line x1=\"15\" y1=\"29\" x2=\"15\" y2=\"20\" stroke=\"#c0392b\" stroke-width=\"1.8\"/><polygon points=\"13,21 17,21 15,15\" fill=\"#c0392b\"/><line x1=\"30\" y1=\"25\" x2=\"30\" y2=\"14\" stroke=\"#c0392b\" stroke-width=\"2\"/><polygon points=\"28,15 32,15 30,9\" fill=\"#c0392b\"/><line x1=\"45\" y1=\"29\" x2=\"45\" y2=\"20\" stroke=\"#c0392b\" stroke-width=\"1.8\"/><polygon points=\"43,21 47,21 45,15\" fill=\"#c0392b\"/><text x=\"14\" y=\"50\" font-size=\"6\" fill=\"#fff\" font-weight=\"bold\">UPLIFT</text></svg>", "Offshore-Seabed": "<svg viewBox=\"0 0 60 60\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"0\" y=\"0\" width=\"60\" height=\"44\" fill=\"#a3c4dc\"/><path d=\"M0,5 Q15,1 30,5 T60,5\" stroke=\"#fff\" fill=\"none\" stroke-width=\"1\" opacity=\"0.8\"/><path d=\"M0,13 Q15,8 30,13 T60,13\" stroke=\"#fff\" fill=\"none\" stroke-width=\"0.8\" opacity=\"0.6\"/><path d=\"M0,21 Q15,16 30,21 T60,21\" stroke=\"#fff\" fill=\"none\" stroke-width=\"0.6\" opacity=\"0.4\"/><rect x=\"0\" y=\"44\" width=\"60\" height=\"16\" fill=\"#8b6f47\"/><line x1=\"0\" y1=\"44\" x2=\"60\" y2=\"44\" stroke=\"#0a4d68\" stroke-width=\"1\"/><circle cx=\"14\" cy=\"42\" r=\"3\" fill=\"#c0392b\" stroke=\"#0a4d68\" stroke-width=\"0.8\"/><line x1=\"14\" y1=\"44\" x2=\"14\" y2=\"50\" stroke=\"#c0392b\" stroke-width=\"1\"/><circle cx=\"42\" cy=\"44\" r=\"3\" fill=\"#c0392b\" stroke=\"#0a4d68\" stroke-width=\"0.8\"/><line x1=\"42\" y1=\"46\" x2=\"42\" y2=\"52\" stroke=\"#c0392b\" stroke-width=\"1\"/><circle cx=\"26\" cy=\"40\" r=\"1.5\" fill=\"#fff\" opacity=\"0.85\"/><circle cx=\"26\" cy=\"32\" r=\"1.3\" fill=\"#fff\" opacity=\"0.7\"/><circle cx=\"26\" cy=\"24\" r=\"1.1\" fill=\"#fff\" opacity=\"0.55\"/><circle cx=\"26\" cy=\"16\" r=\"0.9\" fill=\"#fff\" opacity=\"0.4\"/><text x=\"14\" y=\"56\" font-size=\"6\" fill=\"#fff\" font-weight=\"bold\">SEABED</text></svg>"};
+
+const RADAR_SCORES = {"DHPG": [10, 2, 10, 8, 10], "4DSEIS": [8, 9, 9, 3, 4], "USEIS": [8, 9, 10, 7, 10], "DHFS": [10, 2, 10, 7, 7], "ANNP": [10, 3, 9, 10, 10], "CBL": [7, 3, 5, 9, 3], "SOIL": [5, 7, 2, 9, 6], "GWMW": [5, 2, 4, 8, 5], "INSAR": [5, 10, 2, 8, 7], "GRAV": [5, 8, 8, 8, 4], "TRCR": [5, 7, 2, 9, 5], "EM": [5, 8, 8, 7, 4], "DTS": [7, 5, 5, 9, 9], "DAS": [6, 5, 5, 8, 8], "INJD": [5, 2, 5, 10, 10], "ABZN": [10, 2, 5, 8, 9], "SFWC": [5, 7, 2, 7, 6], "AOR-WELLREG": [2, 10, 1, 10, 7]};
+const RADAR_AXES = ["Resolution", "Area Coverage", "Depth Penetration", "Cost Effectiveness", "Early Warning"];
+const RADAR_COLORS = ["#c0392b", "#0a4d68", "#f39c12", "#27ae60", "#8e44ad", "#e67e22", "#16a085", "#2980b9", "#d35400", "#7f8c8d", "#c0392b", "#34495e", "#1abc9c", "#9b59b6", "#3498db", "#e74c3c", "#2ecc71"];
+
+const FEP_DOMAIN = {
+  "4.1.6":  ["Caprock/Above-Zone"],
+  "5.2.2":  ["Wellbore"],
+  "2.1.10": ["Reservoir"],
+  "7.1.1":  ["Reservoir","Wellbore","Near-Surface","Atmosphere"],
+  "3.2.6":  ["Reservoir","Caprock/Above-Zone"],
+  "3.3.2":  ["Reservoir","Caprock/Above-Zone"],
+  "4.1.11": ["Caprock/Above-Zone","Reservoir"],
+  "4.1.12": ["Reservoir","Caprock/Above-Zone"],
+  "5.2.4":  ["Wellbore","Near-Surface"],
+  "7.2.1":  ["Near-Surface"],
+  "1.1.3":  ["Reservoir"],
+  "3.2.1":  ["Caprock/Above-Zone"],
+  "3.2.13.1":["Reservoir","Wellbore"],
+  "1.3.5":  ["Wellbore"],
+  "7.4.1":  ["Atmosphere","Near-Surface"],
+  "3.3.1.1":["Caprock/Above-Zone"],
+  "7.2.3":  ["Atmosphere","Near-Surface"],
+  "3.2.4":  ["Near-Surface","Caprock/Above-Zone"],
+  "3.2.7":  ["Surface-Deformation"],
+  "2.1.2":  ["Reservoir"],
+  "3.2.8":  ["Wellbore"],
+  "3.2.9":  ["Reservoir"],
+  "7.2.5":  ["Offshore-Seabed"]
+};
+
+// FEP -> Indonesian Parent Requirement(s) - per Indonesian CCS Regulations mapping
+const FEP_INDONESIAN_REQ = {
+  "4.1.6":  ["Kebocoran Karbon", "Integritas ZTI"],
+  "5.2.2":  ["Kebocoran Karbon", "Integritas ZTI"],
+  "2.1.10": ["Integritas ZTI", "Risiko Lain"],
+  "7.1.1":  ["Kebocoran Karbon"],
+  "3.2.6":  ["Risiko Lain", "Integritas ZTI"],
+  "3.3.2":  ["Kebocoran Karbon", "Pergerakan Tidak Sesuai"],
+  "4.1.11": ["Kebocoran Karbon", "Pergerakan Tidak Sesuai"],
+  "4.1.12": ["Kebocoran Karbon", "Perilaku vs. Model"],
+  "5.2.4":  ["Kebocoran Karbon", "Pergerakan Tidak Sesuai"],
+  "7.2.1":  ["Kontaminasi Air Tanah", "Pergerakan Tidak Sesuai"],
+  "1.1.3":  ["Risiko Lain"],
+  "3.2.1":  ["Integritas ZTI", "Pergerakan Tidak Sesuai"],
+  "3.2.13.1":["Risiko Lain", "Perilaku vs. Model"],
+  "1.3.5":  ["Fasilitas"],
+  "7.4.1":  ["Kebocoran Karbon", "Pergerakan Tidak Sesuai"],
+  "3.3.1.1":["Pergerakan Tidak Sesuai"],
+  "7.2.3":  ["Kebocoran Karbon", "Fasilitas"],
+  "3.2.4":  ["Kontaminasi Air Tanah", "Risiko Lain"],
+  "3.2.7":  ["Risiko Lain", "Perilaku vs. Model"],
+  "2.1.2":  ["Integritas ZTI", "Perilaku vs. Model"],
+  "3.2.8":  ["Integritas ZTI", "Perilaku vs. Model"],
+  "3.2.9":  ["Perilaku vs. Model", "Risiko Lain"],
+  "7.2.5":  ["Kebocoran Karbon"]
+};
+
+// Priority -> Squared weight (preserves priority hierarchy)
+const PRIORITY_WEIGHT_SQ = { CRITICAL: 16, HIGH: 9, MODERATE: 4, LOW: 1 };
+
+// Redundancy per spec
+const REDUNDANCY = { CRITICAL: 3, HIGH: 2, MODERATE: 2, LOW: 1 };
+const REDUNDANCY_OPT = { CRITICAL: 2, HIGH: 2, MODERATE: 1, LOW: 1 };
+
+// =====================================================================
+// SITE MULTIPLIER ENGINE
+// =====================================================================
+function siteMultipliers(input) {
+  const m = {};
+  RISKS.forEach(r => m[r.fep_id] = 1.0);
+
+  // Storage type effects
+  if (input.storage === "saline") {
+    if (m["3.2.4"]) m["3.2.4"] *= 1.4;
+    if (m["7.2.1"]) m["7.2.1"] *= 1.2;
+    if (m["2.1.10"]) m["2.1.10"] *= 1.2;
+    if (m["3.2.1"]) m["3.2.1"] *= 1.2;
+    if (m["4.1.12"]) m["4.1.12"] *= 1.3;
+  } else if (input.storage === "gas") {
+    if (m["5.2.4"]) m["5.2.4"] *= 1.5;
+    if (m["5.2.2"]) m["5.2.2"] *= 1.2;
+    if (m["1.3.5"]) m["1.3.5"] *= 1.2;
+    if (m["4.1.12"]) m["4.1.12"] *= 1.2;
+    if (m["3.2.4"]) m["3.2.4"] *= 0.6;
+    if (m["2.1.10"]) m["2.1.10"] *= 0.7;
+    if (m["3.2.1"]) m["3.2.1"] *= 0.85;
+    if (m["3.2.13.1"]) m["3.2.13.1"] *= 1.1;
+  } else if (input.storage === "oil") {
+    if (m["5.2.4"]) m["5.2.4"] *= 1.5;
+    if (m["5.2.2"]) m["5.2.2"] *= 1.3;
+    if (m["1.3.5"]) m["1.3.5"] *= 1.2;
+    if (m["4.1.12"]) m["4.1.12"] *= 1.2;
+    if (m["3.2.4"]) m["3.2.4"] *= 0.7;
+    if (m["2.1.10"]) m["2.1.10"] *= 0.7;
+    if (m["3.2.13.1"]) m["3.2.13.1"] *= 1.4;
+  }
+
+  // Fault proximity
+  const fb = { none: 0.6, distant: 1.0, near: 1.4, cross: 1.8 }[input.fault];
+  ["3.2.6","4.1.11","3.3.1.1","1.1.3"].forEach(f => { if (m[f]!==undefined) m[f] *= fb; });
+
+  // Seismicity
+  const sb = { aseismic: 0.7, low: 1.0, moderate: 1.3, high: 1.6 }[input.seismic];
+  ["3.2.6","1.1.3","4.1.11"].forEach(f => { if (m[f]!==undefined) m[f] *= sb; });
+
+  // Legacy wells
+  if (input.legacyWells > 0) {
+    const wb = Math.min(1.0 + 0.15 * input.legacyWells, 2.0);
+    if (m["5.2.4"]) m["5.2.4"] *= wb;
+    if (m["1.3.5"]) m["1.3.5"] *= wb;
+  } else {
+    if (m["5.2.4"]) m["5.2.4"] *= 0.5;
+  }
+
+  // Aquifer
+  if (input.aquifer === "yes") {
+    if (m["7.2.1"]) m["7.2.1"] *= 1.4;
+    if (m["3.2.4"]) m["3.2.4"] *= 1.2;
+  } else {
+    if (m["7.2.1"]) m["7.2.1"] *= 0.4;
+  }
+
+  // Population
+  const pb = { remote: 0.5, rural: 1.0, suburban: 1.4, urban: 1.8 }[input.population];
+  ["7.2.3","7.4.1"].forEach(f => { if (m[f]) m[f] *= pb; });
+
+  // Thin/heterogeneous caprock
+  if (input.caprockThin === "yes") {
+    if (m["4.1.6"]) m["4.1.6"] *= 1.6;
+    if (m["3.2.1"]) m["3.2.1"] *= 1.4;
+    if (m["4.1.11"]) m["4.1.11"] *= 1.3;
+    if (m["4.1.12"]) m["4.1.12"] *= 1.4;
+    if (m["3.3.2"]) m["3.3.2"] *= 1.2;
+  }
+
+  // Reservoir depth
+  if (input.depth < 800) {
+    ["4.1.6","3.3.2","7.1.1","7.2.3","7.2.1"].forEach(f => { if (m[f]) m[f] *= 1.3; });
+  } else if (input.depth >= 800 && input.depth < 1200) {
+    ["3.3.2","7.2.3"].forEach(f => { if (m[f]) m[f] *= 1.15; });
+  } else if (input.depth >= 2500 && input.depth <= 3500) {
+    if (m["3.2.6"]) m["3.2.6"] *= 1.1;
+    if (m["3.2.7"]) m["3.2.7"] *= 1.1;
+  } else if (input.depth > 3500) {
+    if (m["3.2.6"]) m["3.2.6"] *= 1.25;
+    if (m["3.2.1"]) m["3.2.1"] *= 1.15;
+    if (m["7.2.3"]) m["7.2.3"] *= 0.7;
+  }
+
+  // Offshore: activate seabed FEP, dampen terrestrial groundwater
+  if (input.location === "offshore") {
+    m["7.2.5"] = 1.5;
+    if (m["7.2.1"]) m["7.2.1"] *= 0.3;
+  } else {
+    m["7.2.5"] = 0;
+  }
+
+  // FEP 4.1.12 always elevated
+  if (m["4.1.12"]) m["4.1.12"] = Math.max(m["4.1.12"], 1.2);
+
+  // Injection rate
+  const rateBoost = input.rate > 3 ? 1.3 : (input.rate > 1.5 ? 1.1 : 1.0);
+  ["2.1.10","2.1.2","3.2.1","3.2.6"].forEach(f => { if (m[f]) m[f] *= rateBoost; });
+
+  // ----- Site triggers for new FEPs added in V1.0 -----
+  // 3.2.8 Thermal effects: amplified by high injection rate and dense-phase
+  // shallow-end conditions (Joule-Thomson cooling worsens with low ambient T)
+  if (m["3.2.8"] !== undefined) {
+    if (input.rate > 3)         m["3.2.8"] *= 1.3;
+    if (input.depth < 1500)     m["3.2.8"] *= 1.2;
+  }
+  // 3.2.9 Geochemical reactions: stronger for brine-rich saline aquifers
+  if (m["3.2.9"] !== undefined) {
+    if (input.storage === "saline") m["3.2.9"] *= 1.3;
+    if (input.caprockThin === "yes") m["3.2.9"] *= 1.2;
+  }
+  // ----- End new-FEP site triggers -----
+
+  // Apply priority-tier-aware bounds on site multiplier so CRITICAL always
+  // outranks HIGH in same-phase comparison (16 * 1.0 > 9 * 1.6 = 14.4)
+  const TIER_BOUNDS = {
+    CRITICAL: { floor: 1.0, cap: 2.5 },   // CRITICAL always at least baseline
+    HIGH:     { floor: 0.5, cap: 1.6 },   // 9 * 1.6 = 14.4 < 16 (CRITICAL min)
+    MODERATE: { floor: 0.4, cap: 1.8 },   // 4 * 1.8 = 7.2  < 9  (HIGH base)
+    LOW:      { floor: 0.3, cap: 2.0 }    // 1 * 2.0 = 2.0  < 4  (MODERATE base)
+  };
+  RISKS.forEach(r => {
+    if (m[r.fep_id] === undefined) return;
+    const b = TIER_BOUNDS[r.priority] || { floor: 0.3, cap: 2.5 };
+    m[r.fep_id] = Math.max(b.floor, Math.min(b.cap, m[r.fep_id]));
+  });
+
+  // ----- Bug 1 fix (V1.0): Cumulative injected CO2 scaling -----
+  // Larger cumulative CO2 volumes increase plume extent, pressure footprint,
+  // and long-term geochemical/thermal exposure of the storage complex.
+  // We apply a sqrt-style boost AFTER initial tier-bound clipping so that
+  // graduated project sizes (e.g. 7.5 Mt vs 30 Mt vs 75 Mt) produce visibly
+  // different risk scores, then RE-CLIP within wider tier-bounds to keep
+  // the priority hierarchy CRITICAL > HIGH > MODERATE > LOW intact.
+  //
+  //     cumulativeFactor = 1 + 0.08 * sqrt(cumulativeMt)
+  //
+  //     7.5 Mt  -> 1.22    (5y at 1.5 Mt/yr)
+  //     30  Mt  -> 1.44    (20y at 1.5 Mt/yr)
+  //     75  Mt  -> 1.69    (50y at 1.5 Mt/yr)
+  //     200 Mt  -> 2.13    (very large project)
+  //
+  // Affected FEPs: plume migration (3.3.2), caprock pressurisation (3.2.1),
+  // seal integrity (4.1.6), overpressure (2.1.10), brine displacement
+  // (3.2.4), and the newly added geochemical (3.2.9) and thermal (3.2.8) FEPs.
+  const cumulativeMt = input.cumulativeMt ?? (input.rate * input.duration);
+  const cumulativeFactor = 1.0 + 0.08 * Math.sqrt(Math.max(0, cumulativeMt));
+  ["3.3.2","3.2.1","4.1.6","2.1.10","3.2.4","3.2.9","3.2.8"]
+    .forEach(f => { if (m[f] !== undefined) m[f] *= cumulativeFactor; });
+
+  // ----- FINAL tier-aware re-clip (preserves CRITICAL>HIGH>MODERATE>LOW) -----
+  // CRITICAL.min (16 * 1.0 = 16) must remain > HIGH.max.
+  // We let HIGH cap rise to 1.77 (so 9 * 1.77 ≈ 15.95) so HIGH FEPs can still
+  // grow with cumulative volume but never overtake the weakest CRITICAL.
+  // Similarly MODERATE cap = 9/4 - epsilon ≈ 2.24 so MODERATE * 4 ≈ 8.96 < 9.
+  // LOW cap = 4/1 - epsilon ≈ 3.99 so LOW * 1 ≈ 3.99 < 4.
+  // These wider caps accommodate the cumulative boost without breaking sort.
+  const TIER_BOUNDS_FINAL = {
+    CRITICAL: { floor: 1.0, cap: 3.6 },   // 16 * 3.6 = 57.6 (can grow)
+    HIGH:     { floor: 0.5, cap: 1.77 },  // 9 * 1.77 = 15.93 < 16 (CRITICAL floor)
+    MODERATE: { floor: 0.4, cap: 2.24 },  // 4 * 2.24 = 8.96  < 9  (HIGH base)
+    LOW:      { floor: 0.3, cap: 3.99 }   // 1 * 3.99 = 3.99  < 4  (MODERATE base)
+  };
+  RISKS.forEach(r => {
+    if (m[r.fep_id] === undefined) return;
+    const b = TIER_BOUNDS_FINAL[r.priority] || { floor: 0.3, cap: 2.5 };
+    m[r.fep_id] = Math.max(b.floor, Math.min(b.cap, m[r.fep_id]));
+  });
+
+  return m;
+}
+
+function phaseMultiplier(fep_id, phase) {
+  const groups = {
+    pre: { default: 0.7, "3.2.6": 0.5, "1.1.3": 0.8, "4.1.6": 1.0, "4.1.12": 1.0 },
+    inj: { default: 1.0 },
+    post: { default: 0.85, "2.1.10": 0.9, "2.1.2": 0.5, "3.3.2": 1.1,
+            "5.2.2": 1.0, "5.2.4": 1.0 },
+    closure: { default: 0.5, "5.2.2": 0.8, "5.2.4": 0.8, "7.2.1": 0.8, "4.1.6": 0.8 }
+  };
+  const g = groups[phase];
+  return g[fep_id] !== undefined ? g[fep_id] : g.default;
+}
+
+// =====================================================================
+// RISK RANKING
+// =====================================================================
+function activateRisks(input) {
+  const sm = siteMultipliers(input);
+  const ranked = RISKS.map(r => {
+    const baseScore = PRIORITY_WEIGHT_SQ[r.priority] ?? 1;
+    // Bug 2 fix (V1.0): use ?? (nullish coalescing) not || so that a deliberately
+    // zeroed site multiplier (e.g. m["7.2.5"]=0 onshore) is preserved rather than
+    // silently replaced with 1.0.
+    const sMult = sm[r.fep_id] ?? 1.0;
+    const pMult = phaseMultiplier(r.fep_id, input.phase);
+    const composite = baseScore * sMult * pMult;
+    return { ...r, baseScore, sMult, pMult, composite };
+  });
+
+  if (input.location === "offshore") {
+    ranked.push({
+      rank: 99, fep_id: "7.2.5", name: "Offshore Seabed Leakage",
+      priority: "HIGH", category: "Impacts", pathway: "Marine release",
+      objective: "Detect seabed/water-column CO₂",
+      indicator: "Dissolved CO₂, pH, gas plumes",
+      evidence: "No anomalous marine CO₂",
+      safety: "Marine ecosystem & MRV",
+      baseScore: 9, sMult: 1.5, pMult: phaseMultiplier("7.2.5", input.phase),
+      composite: 9 * 1.5 * phaseMultiplier("7.2.5", input.phase)
+    });
+  }
+
+  return ranked.filter(r => r.composite > 0.5)
+               .sort((a,b) => {
+                 // Priority tier first (CRITICAL always above HIGH, etc.)
+                 const tierRank = { CRITICAL: 4, HIGH: 3, MODERATE: 2, LOW: 1 };
+                 const ta = tierRank[a.priority] || 0;
+                 const tb = tierRank[b.priority] || 0;
+                 if (tb !== ta) return tb - ta;
+                 // Within tier: composite score descending
+                 return b.composite - a.composite;
+               });
+}
+
+// =====================================================================
+// TECHNOLOGY SCORING
+// =====================================================================
+function detectionScore(t) { return t.timeliness / 10; }
+// Bug 7 fix (V1.0):
+// The previous implementation returned 1.0 as soon as the revisit string
+// contained the word "continuous", even when an active-detection component
+// (e.g. annual VSP for DAS, annual marine survey for SFWC) was the actual
+// limiting factor. This over-rewarded mixed-frequency tools. The corrected
+// scorer collects ALL frequency components present in the string and returns
+// their MEAN, so a "Continuous / annual VSP" tool scores (1.0 + 0.45) / 2 ≈ 0.73
+// rather than 1.0. A future Phase 2 refactor will replace this string parser
+// with structured samplingMode + samplingIntervalDays + processingDelayDays
+// fields per the original instruction document (Section B-7).
+function frequencyScore(t) {
+  const r = (t.revisit || "").toLowerCase();
+  const scores = [];
+  if (r.includes("continuous"))                          scores.push(1.00);
+  if (r.includes("week"))                                scores.push(0.85);
+  if (r.includes("month"))                               scores.push(0.70);
+  if (r.includes("quarter"))                             scores.push(0.60);
+  // "semi-annual" is checked BEFORE "annual"/"year" to avoid double-counting:
+  // the word "annual" appears inside "semi-annual" and would otherwise add 0.45
+  // on top of 0.55 and skew the mean.
+  if (r.includes("semi-annual") || r.includes("semiannual")) scores.push(0.55);
+  else if (r.includes("annual") || r.includes("year"))  scores.push(0.45);
+  if (r.includes("event"))                               scores.push(0.55);
+  if (scores.length === 0) return 0.50; // unknown / fallback
+  // Mean across all detected components — penalises mixed-frequency methods.
+  return scores.reduce((a,b)=>a+b, 0) / scores.length;
+}
+function trlScore(t) { return Math.min(1.0, t.trl / 9); }
+function phaseFit(t, phase) {
+  if (phase === "pre" || phase === "inj") return t.phase_early ? 1.0 : 0.4;
+  if (phase === "post" || phase === "closure") return t.phase_steady ? 1.0 : 0.3;
+  return 0.5;
+}
+function costForHorizon(t, horizon) { return t.capex + horizon * t.opex; }
+
+function scoreTechnology(t, rankedRisks, phase) {
+  const riskMap = {};
+  rankedRisks.forEach(r => riskMap[r.fep_id] = r);
+  let score = 0;
+  const covered = [];
+  t.fep_coverage.forEach(fep => {
+    const r = riskMap[fep];
+    if (r) {
+      const c = 1.0;
+      const contribution = r.composite * c
+                         * detectionScore(t)
+                         * frequencyScore(t)
+                         * trlScore(t)
+                         * phaseFit(t, phase);
+      score += contribution;
+      covered.push(fep);
+    }
+  });
+  return { score, covered };
+}
+
+// =====================================================================
+// PORTFOLIO OPTIMIZER (V1.0 — constraint-first)
+// =====================================================================
+//
+// CHANGE LOG (V1.0) — addresses original instruction document items B-3, B-6, F:
+//
+//   B-3  The previous version applied a 30% marginal-efficiency cutoff inside
+//        the main selection loop. That cutoff could fire BEFORE all CRITICAL
+//        and HIGH risks were covered, allowing the "optimized" portfolio to
+//        skip the very technology that would close a CRITICAL gap. The
+//        corrected logic operates in two phases:
+//          Phase A — mandatory-coverage pass: keep adding tools (ignoring cost
+//                    efficiency) until every CRITICAL and HIGH risk has at
+//                    least one tool covering it.
+//          Phase B — efficiency-refinement pass: only here does the optimized
+//                    mode apply the 30% cutoff, and only against tools that
+//                    add MARGINAL value (redundancy on already-covered risks
+//                    or coverage of MODERATE risks).
+//
+//   B-6  Some risks have only one (or zero) available technologies, so the
+//        nominal redundancy targets (3 for CRITICAL, 2 for HIGH) cannot be
+//        met even in principle. requiredRedundancy() now CAPS the demand at
+//        the number of independent technologies that actually exist for that
+//        FEP — this is the effectiveRequiredRedundancy described in the
+//        instruction document. The cap is also surfaced to the UI so that
+//        the user can see when redundancy is structurally limited rather
+//        than under-delivered by the optimizer.
+//
+//   F    A single coverage% number conflated three distinct things. The
+//        function now returns:
+//          basicCoverage           = fraction of active risks with ≥1 tool
+//          redundancyCoverage      = fraction meeting effective redundancy
+//          weightedRiskReduction   = composite-weighted version of redundancy
+//        These are reported separately in the UI (renderPortfolio).
+//
+// We also pre-compute availableTechsPerFep once per call so we can both
+// (a) cap the redundancy target and (b) report transparently which FEPs are
+// structurally redundancy-limited.
+
+function buildPortfolio(rankedRisks, scoredTechs, mode, input) {
+  const horizon = input.horizon;
+
+  // ---- Define mode scope ----
+  let targetPriorities;
+  if (mode === "minimum")        targetPriorities = ["CRITICAL"];
+  else if (mode === "balanced")  targetPriorities = ["CRITICAL","HIGH","MODERATE"];
+  else                            targetPriorities = ["CRITICAL","HIGH"]; // optimized
+
+  const targetRisks = rankedRisks.filter(r => targetPriorities.includes(r.priority));
+
+  // ---- Pre-compute available independent techs per active FEP ----
+  // Note: phaseFit-filtered pool is used so we only count tools that are
+  // actually deployable in the current project phase.
+  const phaseFilteredTechs = scoredTechs.filter(s => phaseFit(s.tech, input.phase) >= 0.4);
+  const availableTechsPerFep = {};
+  rankedRisks.forEach(r => {
+    availableTechsPerFep[r.fep_id] = phaseFilteredTechs
+      .filter(s => s.tech.fep_coverage.includes(r.fep_id)).length;
+  });
+
+  // ---- Effective required redundancy = nominal target capped by availability ----
+  // This is the Bug-6 fix. A CRITICAL risk with only 1 available tech now
+  // requires 1 (not 3); requiredRedundancy(r) and the redundancyCap (below)
+  // both reflect this so the UI can distinguish "covered as well as possible"
+  // from "we missed something".
+  const nominalRedundancy = (r) => {
+    if (mode === "minimum")   return 1;
+    if (mode === "optimized") return REDUNDANCY_OPT[r.priority] ?? 1;
+    return REDUNDANCY[r.priority] ?? 1;
+  };
+  const requiredRedundancy = (r) => {
+    const nominal = nominalRedundancy(r);
+    const cap = availableTechsPerFep[r.fep_id] ?? 0;
+    return Math.min(nominal, cap);
+  };
+
+  // ---- Initialise tracking ----
+  const coverCount      = {};
+  const domainsCovered  = {};
+  targetRisks.forEach(r => {
+    coverCount[r.fep_id]     = 0;
+    domainsCovered[r.fep_id] = new Set();
+  });
+
+  // ---- Sort the candidate pool per mode strategy ----
+  let techPool = [...phaseFilteredTechs];
+  if (mode === "minimum") {
+    techPool.sort((a,b) => (b.score / costForHorizon(b.tech, horizon)) -
+                            (a.score / costForHorizon(a.tech, horizon)));
+  } else if (mode === "balanced") {
+    techPool.sort((a,b) => b.score - a.score);          // best technical score
+  } else { // optimized
+    techPool.sort((a,b) => (b.score / costForHorizon(b.tech, horizon)) -
+                            (a.score / costForHorizon(a.tech, horizon)));
+  }
+
+  const selected = [];
+  let totalCost  = 0;
+  let totalScore = 0;
+
+  // ---- Helper: does the tool reduce ANY unmet redundancy gap?  ----
+  // Splits the logic into "is the risk mandatory in this mode" vs
+  // "does this tool add a new evidence domain" (defence-in-depth check).
+  function toolAddsValue(s) {
+    let addsValue = false;
+    s.tech.fep_coverage.forEach(fep => {
+      const r = targetRisks.find(x => x.fep_id === fep);
+      if (!r) return;
+      if (coverCount[fep] >= requiredRedundancy(r)) return; // already satisfied
+      if (r.priority === "CRITICAL" || r.priority === "HIGH") {
+        // For CRITICAL/HIGH require a NEW monitoring domain (defence-in-depth)
+        const techDomains = new Set();
+        s.tech.fep_coverage.forEach(f2 =>
+          (FEP_DOMAIN[f2]||[]).forEach(d => techDomains.add(d)));
+        for (const d of techDomains) {
+          if (!domainsCovered[fep].has(d)) { addsValue = true; break; }
+        }
+      } else {
+        addsValue = true;
+      }
+    });
+    return addsValue;
+  }
+  function commitTool(s) {
+    const cost = costForHorizon(s.tech, horizon);
+    selected.push(s);
+    totalCost  += cost;
+    totalScore += s.score;
+    s.tech.fep_coverage.forEach(fep => {
+      if (coverCount[fep] !== undefined) {
+        coverCount[fep]++;
+        (FEP_DOMAIN[fep]||["Generic"]).forEach(d => domainsCovered[fep].add(d));
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------
+  // PHASE A — MANDATORY COVERAGE
+  // ---------------------------------------------------------------
+  // Mandatory set varies by mode:
+  //   - minimum    : all CRITICAL must have ≥1 tool
+  //   - balanced   : all CRITICAL + HIGH must have ≥1 tool
+  //   - optimized  : all CRITICAL + HIGH must have ≥1 tool
+  // The marginal-efficiency cutoff is DISABLED during Phase A so that we
+  // never let the optimizer call the portfolio "done" while a CRITICAL
+  // risk still has zero coverage (Bug-3 fix).
+  function mandatoryStillUncovered() {
+    const mandatoryTiers = (mode === "minimum")
+      ? ["CRITICAL"]
+      : ["CRITICAL","HIGH"];
+    return targetRisks.some(r =>
+      mandatoryTiers.includes(r.priority) &&
+      availableTechsPerFep[r.fep_id] > 0 &&    // skip impossible-to-cover risks
+      coverCount[r.fep_id] < 1);
+  }
+  // Iterate the pool with rescans because the sort order may put a non-helpful
+  // high-score tool ahead of a lower-score tool that closes a CRITICAL gap;
+  // a single linear pass would miss it. We loop until either every mandatory
+  // gap is closed or no remaining tool helps any mandatory gap.
+  let progress = true;
+  while (mandatoryStillUncovered() && progress) {
+    progress = false;
+    for (const s of techPool) {
+      if (selected.includes(s)) continue;
+      // Does this tool close at least one MANDATORY risk that is still at 0?
+      const closesMandatory = s.tech.fep_coverage.some(fep => {
+        const r = targetRisks.find(x => x.fep_id === fep);
+        if (!r) return false;
+        const mandatoryTiers = (mode === "minimum") ? ["CRITICAL"] : ["CRITICAL","HIGH"];
+        return mandatoryTiers.includes(r.priority) && coverCount[fep] < 1;
+      });
+      if (!closesMandatory) continue;
+      commitTool(s);
+      progress = true;
+      break;  // restart the loop so we re-evaluate against updated coverCount
+    }
+  }
+
+  // ---------------------------------------------------------------
+  // PHASE B — REDUNDANCY + EFFICIENCY REFINEMENT
+  // ---------------------------------------------------------------
+  // Now that mandatory ≥1 coverage is guaranteed (modulo structurally
+  // impossible FEPs), we layer in additional tools to meet redundancy
+  // targets and (for balanced mode) cover MODERATE risks. The 30% cutoff
+  // applies HERE for the optimized mode, where it actually makes sense.
+  for (const s of techPool) {
+    if (selected.includes(s)) continue;
+    if (!toolAddsValue(s)) continue;
+    const cost = costForHorizon(s.tech, horizon);
+    if (mode === "optimized" && selected.length >= 2) {
+      const avgEfficiency  = totalCost > 0 ? totalScore / totalCost : Infinity;
+      const thisEfficiency = cost > 0 ? s.score / cost : Infinity;
+      if (thisEfficiency < 0.30 * avgEfficiency) continue;
+    }
+    commitTool(s);
+  }
+
+  // ---------------------------------------------------------------
+  // COVERAGE METRICS — Section F (three separate numbers)
+  // ---------------------------------------------------------------
+  const covered = targetRisks.filter(r => coverCount[r.fep_id] >= requiredRedundancy(r) && requiredRedundancy(r) > 0);
+  const partial = targetRisks.filter(r =>
+    coverCount[r.fep_id] > 0 &&
+    coverCount[r.fep_id] < requiredRedundancy(r));
+  const uncovered = targetRisks.filter(r => coverCount[r.fep_id] === 0);
+  // Structurally impossible to cover (no available tech, even before scoring)
+  const structurallyUncoverable = targetRisks.filter(r =>
+    availableTechsPerFep[r.fep_id] === 0);
+
+  let totalCAPEX = 0, totalOPEX = 0;
+  selected.forEach(s => { totalCAPEX += s.tech.capex; totalOPEX += s.tech.opex; });
+
+  // (1) BASIC COVERAGE — risks with ≥1 tool / all active risks
+  const basicCount = rankedRisks.filter(r => (coverCount[r.fep_id] ?? 0) >= 1).length;
+  const basicCoverage = rankedRisks.length > 0 ? basicCount / rankedRisks.length : 0;
+
+  // (2) REDUNDANCY-SATISFIED COVERAGE — risks meeting effective redundancy
+  const redundancySatisfiedCount = rankedRisks.filter(r => {
+    const cc = coverCount[r.fep_id] ?? 0;
+    const req = requiredRedundancy(r);
+    return req > 0 && cc >= req;
+  }).length;
+  const redundancyCoverage = rankedRisks.length > 0
+    ? redundancySatisfiedCount / rankedRisks.length : 0;
+
+  // (3) WEIGHTED RISK REDUCTION — composite-weighted version of redundancy
+  let weightedRisksAtTarget = 0, weightedTotal = 0;
+  let weightedBasicCovered = 0;
+  rankedRisks.forEach(r => {
+    weightedTotal += r.composite;
+    const cc = coverCount[r.fep_id] ?? 0;
+    const req = requiredRedundancy(r);
+    if (cc >= 1) weightedBasicCovered += r.composite;
+    if (req > 0 && cc >= req) weightedRisksAtTarget += r.composite;
+  });
+  const weightedRiskReduction = weightedTotal > 0
+    ? weightedRisksAtTarget / weightedTotal : 0;
+  // Keep coverageRatio as the legacy field (=weighted basic) for backward
+  // compatibility with existing UI that reads it directly.
+  const coverageRatio = weightedTotal > 0 ? weightedBasicCovered / weightedTotal : 0;
+
+  const costPerScore = totalScore > 0 ? totalCost / totalScore : Infinity;
+
+  return {
+    mode, selected, totalCAPEX, totalOPEX,
+    totalCostHorizon: totalCost, totalScore,
+    // Legacy + three-metric coverage report (Section F):
+    coverageRatio,            // legacy = weighted basic coverage
+    basicCoverage,            // (1) basic % of risks covered ≥1
+    redundancyCoverage,       // (2) % meeting effective redundancy
+    weightedRiskReduction,    // (3) composite-weighted redundancy
+    costPerScore,
+    covered, partial, uncovered, structurallyUncoverable,
+    coverCount, requiredRedundancy, availableTechsPerFep,
+    nominalRedundancy
+  };
+}
+
+// =====================================================================
+// RENDERING
+// =====================================================================
+function fmtUSD(v) { return "$" + Math.round(v).toLocaleString() + "K"; }
+function fmtPct(v) { return (v*100).toFixed(1) + "%"; }
+function fmtNum(v, d=2) { return Number(v).toFixed(d); }
+
+function renderRiskIdentification(ranked) {
+  // Step 2 view: group activated FEPs by FEP Category as cards
+  const byCat = {};
+  ranked.forEach(r => {
+    if (!byCat[r.category]) byCat[r.category] = [];
+    byCat[r.category].push(r);
+  });
+  // Sort categories by total composite score (most relevant first)
+  const cats = Object.keys(byCat).sort((a,b) => {
+    const sa = byCat[a].reduce((x,r)=>x+r.composite,0);
+    const sb = byCat[b].reduce((x,r)=>x+r.composite,0);
+    return sb - sa;
+  });
+  let html = '<div class="cat-grid">';
+  cats.forEach(cat => {
+    const list = byCat[cat];
+    // Sort within category by priority then composite
+    const tier = { CRITICAL:4, HIGH:3, MODERATE:2, LOW:1 };
+    list.sort((a,b) => (tier[b.priority]||0) - (tier[a.priority]||0)
+                       || b.composite - a.composite);
+    html += `<div class="cat-card">
+      <div class="cat-card-header">${cat} <span style="float:right; color:var(--muted);
+        font-weight:400; font-size:11px;">${list.length} FEP${list.length>1?'s':''}</span></div>`;
+    list.forEach(r => {
+      const reqs = FEP_INDONESIAN_REQ[r.fep_id] || [];
+      const reqHtml = reqs.map(q => `<span class="req-tag">${q}</span>`).join(" ");
+      html += `<div class="fep-item">
+        <div class="fep-id-line">
+          <span class="priority-tag priority-${r.priority}">${r.priority}</span>
+          <strong>${r.fep_id}</strong>
+          <span class="fep-name">${r.name}</span>
+        </div>
+        <div class="fep-meta"><strong>Pathway:</strong> ${r.pathway || '—'}<br>
+        <strong>Objective:</strong> ${r.objective || '—'}<br>
+        <strong>Indonesian Req:</strong> ${reqHtml || '<span style="color:var(--muted);">—</span>'}
+        </div></div>`;
+    });
+    html += '</div>';
+  });
+  html += '</div>';
+  document.getElementById("riskIdentification").innerHTML = html;
+
+  // Update Step 2 metrics
+  document.getElementById("m_crit").innerText =
+    ranked.filter(r=>r.priority==="CRITICAL").length;
+  document.getElementById("m_high").innerText =
+    ranked.filter(r=>r.priority==="HIGH").length;
+  document.getElementById("m_mod").innerText =
+    ranked.filter(r=>r.priority==="MODERATE").length;
+  document.getElementById("m_categories").innerText = cats.length;
+  document.getElementById("riskCountBadge").innerText =
+    ranked.length + " activated";
+}
+
+function renderRisks(ranked) {
+  const tbody = document.querySelector("#riskTable tbody");
+  tbody.innerHTML = "";
+  ranked.forEach((r,i) => {
+    const reqs = FEP_INDONESIAN_REQ[r.fep_id] || [];
+    const reqHtml = reqs.map(q => `<span class="req-tag">${q}</span>`).join(" ");
+    tbody.innerHTML += `<tr>
+      <td><span class="rank-num">${i+1}</span></td>
+      <td><strong>${r.fep_id}</strong></td>
+      <td>${r.name}</td>
+      <td>${reqHtml || '<span style="color:var(--muted);">—</span>'}</td>
+      <td><span class="priority-tag priority-${r.priority}">${r.priority}</span></td>
+      <td>${r.category}</td>
+      <td>${r.pathway}</td>
+      <td>${fmtNum(r.sMult)}</td>
+      <td>${fmtNum(r.pMult)}</td>
+      <td class="score-cell">${fmtNum(r.composite,2)}</td>
+      <td style="font-size:11px;">${r.indicator}</td></tr>`;
+  });
+  // Step 3 metrics
+  document.getElementById("m_total").innerText =
+    fmtNum(ranked.reduce((a,r)=>a+r.composite,0),1);
+  if (ranked.length > 0) {
+    const top = ranked[0];
+    document.getElementById("m_top_fep").innerText = top.fep_id + " · " + top.name;
+    document.getElementById("m_top_score").innerText =
+      "Composite " + fmtNum(top.composite,2) + " (" + top.priority + ")";
+    // Highest site multiplier
+    const maxSm = ranked.reduce((a,r) => r.sMult > a.sMult ? r : a, ranked[0]);
+    document.getElementById("m_max_smult").innerText = fmtNum(maxSm.sMult,2);
+    document.getElementById("m_max_smult_fep").innerText =
+      maxSm.fep_id + " · " + maxSm.name;
+  }
+}
+
+function renderDomainMap(ranked) {
+  const domains = ["Reservoir","Wellbore","Caprock/Above-Zone",
+                   "Near-Surface","Atmosphere","Surface-Deformation","Offshore-Seabed"];
+  let html = "<div class='grid-3'>";
+  domains.forEach(d => {
+    const fepsHere = ranked.filter(r => (FEP_DOMAIN[r.fep_id]||[]).includes(d));
+    if (fepsHere.length === 0) return;
+    const icon = DOMAIN_ICONS[d] || '';
+    html += `<div style="background:#f0f6fa; padding:14px; border-radius:6px;
+             border-left:3px solid var(--accent);">
+      <div style="display:flex; align-items:center; gap:12px; margin-bottom:8px;">
+        <div style="width:60px; height:60px; flex-shrink:0; background:#fff;
+                    border:1px solid var(--border); border-radius:6px;
+                    padding:2px; display:flex; align-items:center;
+                    justify-content:center;">${icon}</div>
+        <div>
+          <strong style="color:var(--primary); font-size:14px;">${d}</strong>
+          <div style="font-size:11px; color:var(--muted); margin-top:2px;">
+            ${fepsHere.length} risk(s) routed here</div>
+        </div>
+      </div>
+      <div style="margin-top:6px;">`;
+    fepsHere.forEach(f => {
+      html += `<span class="tool-tag" style="background:#fff;">
+               <span class="priority-tag priority-${f.priority}"
+                  style="font-size:9px;">${f.priority[0]}</span>
+               ${f.fep_id} · ${f.name}</span>`;
+    });
+    html += `</div></div>`;
+  });
+  html += "</div>";
+  document.getElementById("domainMap").innerHTML = html;
+}
+
+function renderTechs(scored, input) {
+  const tbody = document.querySelector("#techTable tbody");
+  tbody.innerHTML = "";
+  // Update dynamic horizon header
+  const thh = document.getElementById("th_horizon_cost");
+  if (thh) thh.innerText = input.horizon + "-yr Cost";
+  scored.sort((a,b) => b.score - a.score);
+  scored.forEach(s => {
+    const t = s.tech;
+    const c5 = costForHorizon(t, input.horizon);
+    const ce = c5 > 0 ? (s.score / c5) * 100 : 0;
+    const phaseTxt = `Early:${t.phase_early?"✓":"–"} / Steady:${t.phase_steady?"✓":"–"}`;
+    const fitClass = phaseFit(t, input.phase) >= 0.5 ? "" : "color:var(--muted);";
+    const icon = TECH_ICONS[t.id] || '';
+    tbody.innerHTML += `<tr style="${fitClass}">
+      <td><div class="tech-icon">${icon}</div></td>
+      <td><strong>${t.id}</strong></td>
+      <td>${t.name}<div class="justification">${t.target}</div></td>
+      <td style="font-size:11px;">${s.covered.join(", ") || "—"}</td>
+      <td>${t.timeliness}/10</td>
+      <td>${fmtNum(frequencyScore(t),2)}</td>
+      <td>${t.trl}/9</td>
+      <td style="font-size:11px;">${phaseTxt}</td>
+      <td>${fmtUSD(t.capex)}</td>
+      <td>${fmtUSD(t.opex)}</td>
+      <td>${fmtUSD(c5)}</td>
+      <td class="score-cell">${fmtNum(s.score,2)}</td>
+      <td class="score-cell">${fmtNum(ce,3)}</td></tr>`;
+  });
+}
+
+// =====================================================================
+// RADAR CHART RENDERING (SVG-based, no external library)
+// =====================================================================
+// State: which technology IDs are currently toggled on for the comparison view
+const radarSelected = new Set();
+
+function colorForTech(toolId) {
+  // Deterministic color per tool based on its position in TECHS array
+  const idx = TECHS.findIndex(t => t.id === toolId);
+  return RADAR_COLORS[idx % RADAR_COLORS.length] || "#0a4d68";
+}
+
+function buildRadarSVG(toolIds, sizePx, opts) {
+  // toolIds: array of technology IDs to plot
+  // sizePx: total SVG width/height in pixels
+  // opts: { showLegend: bool, labelFontSize: number, gridRings: number }
+  opts = opts || {};
+  const showLegend = opts.showLegend !== false;
+  const labelFontSize = opts.labelFontSize || 13;
+  const gridRings = opts.gridRings || 5;
+  const axes = opts.shortLabels
+    ? ["Resolution", "Coverage", "Depth", "Cost", "Warning"]
+    : RADAR_AXES;
+  const n = axes.length;
+  const W = sizePx, H = sizePx;
+  const cx = W/2, cy = H/2;
+  const r = Math.min(W,H)/2 - (opts.padding || 70);
+  const maxVal = 10;
+
+  // Angle for each axis (start at top, go clockwise)
+  const angle = (i) => -Math.PI/2 + (2*Math.PI*i/n);
+  const pointAt = (val, i) => {
+    const a = angle(i);
+    const rr = (val/maxVal) * r;
+    return [cx + rr*Math.cos(a), cy + rr*Math.sin(a)];
+  };
+
+  let svg = `<svg class="radar-svg" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">`;
+
+  // Grid rings (concentric polygons)
+  for (let g = 1; g <= gridRings; g++) {
+    const ringVal = (g/gridRings) * maxVal;
+    let pts = [];
+    for (let i = 0; i < n; i++) {
+      const p = pointAt(ringVal, i);
+      pts.push(p[0].toFixed(1) + "," + p[1].toFixed(1));
+    }
+    svg += `<polygon class="grid-ring" points="${pts.join(" ")}"/>`;
+  }
+  // Grid tick labels (on top axis)
+  for (let g = 1; g <= gridRings; g++) {
+    const ringVal = (g/gridRings) * maxVal;
+    const p = pointAt(ringVal, 0);
+    svg += `<text class="grid-tick" x="${p[0]+3}" y="${p[1]+3}">${Math.round(ringVal)}</text>`;
+  }
+
+  // Axis lines and labels
+  for (let i = 0; i < n; i++) {
+    const p = pointAt(maxVal, i);
+    svg += `<line class="axis-line" x1="${cx}" y1="${cy}" x2="${p[0]}" y2="${p[1]}"/>`;
+    // Label slightly outside axis end; use 14px offset (was 22) and wrap long labels
+    const a = angle(i);
+    const lx = cx + (r + 14) * Math.cos(a);
+    const ly = cy + (r + 14) * Math.sin(a);
+    // Adjust text-anchor based on position
+    let anchor = "middle";
+    if (Math.cos(a) > 0.3) anchor = "start";
+    else if (Math.cos(a) < -0.3) anchor = "end";
+    let dy = 0;
+    if (Math.sin(a) > 0.3) dy = labelFontSize;
+    else if (Math.sin(a) < -0.3) dy = -labelFontSize/3;
+    // Wrap multi-word labels onto two lines for readability
+    const words = axes[i].split(" ");
+    if (words.length > 1 && labelFontSize >= 11) {
+      const line1 = words[0];
+      const line2 = words.slice(1).join(" ");
+      svg += `<text class="axis-label" x="${lx.toFixed(1)}" y="${(ly+dy).toFixed(1)}" text-anchor="${anchor}" style="font-size:${labelFontSize}px"><tspan x="${lx.toFixed(1)}">${line1}</tspan><tspan x="${lx.toFixed(1)}" dy="${labelFontSize+1}">${line2}</tspan></text>`;
+    } else {
+      svg += `<text class="axis-label" x="${lx.toFixed(1)}" y="${(ly+dy).toFixed(1)}" text-anchor="${anchor}" style="font-size:${labelFontSize}px">${axes[i]}</text>`;
+    }
+  }
+
+  // Data polygons - one per tool
+  toolIds.forEach(toolId => {
+    const scores = RADAR_SCORES[toolId];
+    if (!scores) return;
+    const color = colorForTech(toolId);
+    let pts = [];
+    let circs = [];
+    for (let i = 0; i < n; i++) {
+      const p = pointAt(scores[i], i);
+      pts.push(p[0].toFixed(1) + "," + p[1].toFixed(1));
+      circs.push(`<circle class="data-point" cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3" fill="${color}"/>`);
+    }
+    svg += `<polygon class="data-polygon" points="${pts.join(" ")}" fill="${color}" stroke="${color}"/>`;
+    svg += circs.join("");
+  });
+
+  svg += `</svg>`;
+
+  // Legend below the chart
+  if (showLegend && toolIds.length > 0) {
+    let legend = `<div class="radar-legend">`;
+    toolIds.forEach(toolId => {
+      const color = colorForTech(toolId);
+      const tech = TECHS.find(t => t.id === toolId);
+      const name = tech ? tech.name : toolId;
+      legend += `<span class="radar-legend-item"><span class="swatch" style="background:${color}"></span>${toolId} · ${name}</span>`;
+    });
+    legend += `</div>`;
+    svg += legend;
+  }
+
+  return svg;
+}
+
+function renderRadarComparison() {
+  // Main radar comparison page (Step 6)
+  const container = document.getElementById("radarContainer");
+  if (!container) return;
+  container.innerHTML = buildRadarSVG(Array.from(radarSelected), 560, {
+    showLegend: true, labelFontSize: 14, gridRings: 5, padding: 100
+  });
+}
+
+function renderRadarToggleList() {
+  const list = document.getElementById("radarToggleList");
+  if (!list) return;
+  let html = "";
+  TECHS.forEach(t => {
+    const color = colorForTech(t.id);
+    const checked = radarSelected.has(t.id) ? "checked" : "";
+    html += `<label class="radar-toggle-item">
+      <input type="checkbox" data-toolid="${t.id}" ${checked} onchange="toggleRadarTool('${t.id}', this.checked)">
+      <span class="radar-color-swatch" style="background:${color}"></span>
+      <span class="radar-tool-id">${t.id}</span>
+      <span class="radar-tool-name">${t.name}</span>
+    </label>`;
+  });
+  list.innerHTML = html;
+}
+
+function toggleRadarTool(toolId, on) {
+  if (on) radarSelected.add(toolId);
+  else radarSelected.delete(toolId);
+  renderRadarComparison();
+}
+
+function radarSelectAll(on) {
+  radarSelected.clear();
+  if (on) TECHS.forEach(t => radarSelected.add(t.id));
+  renderRadarToggleList();
+  renderRadarComparison();
+}
+
+function radarSelectPreset() {
+  // Default reference set mimicking the example image: 4D Seismic, Well Monitoring (DHPG), InSAR
+  radarSelected.clear();
+  ["4DSEIS","DHPG","INSAR"].forEach(id => {
+    if (RADAR_SCORES[id]) radarSelected.add(id);
+  });
+  renderRadarToggleList();
+  renderRadarComparison();
+}
+
+function buildPortfolioRadar(selectedTools) {
+  // Mini-radar inside a portfolio card
+  if (!selectedTools || selectedTools.length === 0) return '';
+  const ids = selectedTools.map(s => s.tech.id);
+  const svg = buildRadarSVG(ids, 260, {
+    showLegend: false, labelFontSize: 9, gridRings: 4, padding: 70, shortLabels: true
+  });
+  return `<div class="portfolio-radar">
+    <h3>Capability Profile</h3>
+    ${svg}
+  </div>`;
+}
+
+const TOOL_PLACEMENT = {"ANNP":{"type":"wellbore-strip","y_start":90,"y_end":360,"anim":"wellbore-pulse","label":"ANNP","label_x":360,"label_y":120,"zone":"Wellbore annulus (full cased interval)"},"CBL":{"type":"wellbore-strip","y_start":170,"y_end":360,"anim":"scan-down","label":"CBL","label_x":360,"label_y":210,"zone":"Cemented casing across overburden \u2192 reservoir top"},"DTS":{"type":"wellbore-strip","y_start":90,"y_end":440,"anim":"temp-glow","label":"DTS","label_x":360,"label_y":300,"zone":"Fiber-optic temperature along full wellbore"},"DAS":{"type":"wellbore-strip","y_start":90,"y_end":440,"anim":"acoustic-travel","label":"DAS","label_x":360,"label_y":400,"zone":"Fiber-optic acoustic along full wellbore"},"4DSEIS":{"type":"deep-imaging","x":40,"y":88,"x_end":250,"target_x":145,"target_y":390,"anim":"seismic-rays","label":"4DSEIS","label_x":145,"label_y":64,"zone":"Surface seismic array \u2192 images reservoir/plume"},"EM":{"type":"deep-imaging","x":40,"y":84,"x_end":250,"target_x":145,"target_y":380,"anim":"em-field","label":"EM","label_x":145,"label_y":50,"zone":"Surface EM survey \u2192 reservoir resistivity"},"GRAV":{"type":"surface-survey","x":310,"y":88,"x_end":540,"target_x":420,"target_y":390,"anim":"gravity-stations","label":"GRAV","label_x":420,"label_y":64,"zone":"Surface gravity stations \u2192 reservoir mass change"},"INSAR":{"type":"satellite","sat_x":480,"sat_y":25,"ground_x":380,"ground_y":88,"anim":"insar-beam","label":"INSAR","label_x":530,"label_y":28,"zone":"Satellite radar \u2192 land surface deformation"},"DHPG":{"type":"point","x":285,"y":360,"anim":"pulse-pressure","label":"DHPG","label_x":220,"label_y":363,"zone":"Reservoir, injection interval"},"DHFS":{"type":"point","x":290,"y":410,"anim":"flow-up","label":"DHFS","label_x":220,"label_y":413,"zone":"Reservoir, monitoring well sampling interval"},"USEIS":{"type":"point-array","points":[[150,405],[390,395],[490,425],[90,430]],"anim":"spark-events","label":"USEIS","label_x":490,"label_y":450,"zone":"Microseismic stations around reservoir/faults"},"ABZN":{"type":"point","x":285,"y":250,"anim":"pulse-pressure","label":"ABZN","label_x":220,"label_y":253,"zone":"Above-zone formation, just above caprock"},"GWMW":{"type":"shallow-well","x":105,"y":130,"anim":"sample-drop","label":"GWMW","label_x":105,"label_y":80,"zone":"Shallow aquifer monitoring well"},"SOIL":{"type":"point","x":195,"y":105,"anim":"bubble-up","label":"SOIL","label_x":195,"label_y":124,"zone":"Soil gas station, near-surface"},"INJD":{"type":"surface-controls","x":280,"y":55,"downhole_y":360,"anim":"injection-flow","label":"INJD","label_x":320,"label_y":50,"zone":"Wellhead + injection interval (rate, P, T, volume)"},"TRCR":{"type":"pathway","source_x":290,"source_y":370,"sample_points":[[105,130],[195,105],[285,250],[490,380]],"anim":"tracer-particles","label":"TRCR","label_x":250,"label_y":480,"zone":"Injected with CO\u2082, sampled at multiple pathways"},"SFWC":{"type":"offshore-marine","anchor_x":670,"seabed_y":230,"anim":"seabed-bubbles","label":"SFWC","label_x":670,"label_y":132,"zone":"Offshore seabed & water column (offshore projects)"}};
+
+// =====================================================================
+// ZONE MAP RENDERING (Step 6) — geological cross-section with type-aware
+// tech overlays (point sensors, wellbore strips, surface surveys, satellite,
+// deep imaging, pathway, offshore inset, surface controls)
+// =====================================================================
+let zoneMapHighlightedTool = null;
+let zoneMapAnimActive = true;  // whether animations are currently playing
+
+function buildZoneMapBackground() {
+  // SVG viewBox: 0 0 800 540
+  //   Onshore section: x=0..560
+  //   Divider:         x=560..570
+  //   Offshore inset:  x=570..800
+  // Vertical zones:
+  //   Atmosphere:  y=0..50
+  //   Surface:     y=50..90 (ground line at y=90)
+  //   Soil/Aquifer: y=90..170
+  //   Overburden:  y=170..280
+  //   Caprock:     y=280..320
+  //   Reservoir:   y=320..460
+  //   Basement:    y=460..540
+  return `
+    <!-- ============== ONSHORE SECTION (x: 0..560) ============== -->
+    <!-- Atmosphere -->
+    <rect x="0" y="0" width="560" height="50" fill="#a3c4dc"/>
+    <text class="zone-label-dark" x="10" y="18" style="fill:#0a4d68;font-size:11px;">ATMOSPHERE</text>
+    <!-- Sun -->
+    <circle cx="40" cy="28" r="9" fill="#f9d976"/>
+    <circle cx="40" cy="28" r="6" fill="#f39c12"/>
+    <!-- Clouds -->
+    <ellipse cx="100" cy="20" rx="18" ry="5" fill="#fff" opacity="0.85"/>
+    <ellipse cx="200" cy="28" rx="22" ry="6" fill="#fff" opacity="0.7"/>
+
+    <!-- Surface (ground band) -->
+    <rect x="0" y="50" width="560" height="40" fill="#cce0d4"/>
+    <line x1="0" y1="90" x2="560" y2="90" stroke="#27ae60" stroke-width="2"/>
+    <text class="zone-label-dark" x="10" y="68" style="fill:#0a4d68;font-size:11px;">SURFACE</text>
+
+    <!-- Soil / Near-Surface + Shallow Aquifer -->
+    <rect x="0" y="90" width="560" height="50" fill="#8b6f47"/>
+    <rect x="0" y="140" width="560" height="30" fill="#a3c4dc" opacity="0.6"/>
+    <line x1="0" y1="140" x2="560" y2="140" stroke="#0a4d68" stroke-width="0.8" stroke-dasharray="4,3"/>
+    <text class="zone-label" x="10" y="110" style="font-size:10px;">SOIL / NEAR-SURFACE</text>
+    <text class="zone-label-dark" x="380" y="158" style="font-size:10px;">SHALLOW AQUIFER</text>
+
+    <!-- Overburden (multiple stratified layers) -->
+    <rect x="0" y="170" width="560" height="37" fill="#d4a574"/>
+    <rect x="0" y="207" width="560" height="36" fill="#c89860"/>
+    <rect x="0" y="243" width="560" height="37" fill="#b88a55"/>
+    <text class="zone-label" x="10" y="190" style="font-size:10px;">OVERBURDEN</text>
+    <text class="zone-label" x="10" y="263" style="font-size:10px;">ABOVE-ZONE FORMATIONS</text>
+
+    <!-- Caprock (hatched seal) -->
+    <rect x="0" y="280" width="560" height="40" fill="#5d6d7e"/>
+    <defs>
+      <pattern id="cap-hatch" patternUnits="userSpaceOnUse" width="8" height="8">
+        <line x1="0" y1="0" x2="8" y2="8" stroke="#fff" stroke-width="0.7" opacity="0.45"/>
+      </pattern>
+    </defs>
+    <rect x="0" y="280" width="560" height="40" fill="url(#cap-hatch)"/>
+    <text class="zone-label" x="10" y="305" style="font-size:10px;">CAPROCK (SEAL)</text>
+
+    <!-- Reservoir (porous storage formation with pore-space dots) -->
+    <rect x="0" y="320" width="560" height="140" fill="#d4a574"/>
+    <text class="zone-label" x="10" y="340" style="fill:#fff;font-size:10px;">RESERVOIR (STORAGE)</text>
+    <!-- pore-space CO₂ saturation dots -->
+    <g opacity="0.5">
+      <circle cx="60" cy="370" r="2" fill="#05bfdb"/>
+      <circle cx="120" cy="395" r="2" fill="#05bfdb"/>
+      <circle cx="170" cy="420" r="2" fill="#05bfdb"/>
+      <circle cx="380" cy="380" r="2" fill="#05bfdb"/>
+      <circle cx="440" cy="410" r="2" fill="#05bfdb"/>
+      <circle cx="510" cy="395" r="2" fill="#05bfdb"/>
+      <circle cx="540" cy="435" r="2" fill="#05bfdb"/>
+      <circle cx="50" cy="440" r="2" fill="#05bfdb"/>
+    </g>
+
+    <!-- Basement -->
+    <rect x="0" y="460" width="560" height="80" fill="#3e3a37"/>
+    <text class="zone-label" x="10" y="480" style="font-size:10px;">BASEMENT</text>
+
+    <!-- Wellbore (vertical casing string at x=280, from surface y=50 down to y=460) -->
+    <rect x="273" y="50" width="14" height="410" fill="#5d6d7e"/>
+    <rect x="275" y="50" width="10" height="410" fill="#e0e7ee"/>
+    <rect x="277" y="50" width="6" height="410" fill="#fff"/>
+    <!-- Wellhead -->
+    <rect x="265" y="40" width="30" height="12" fill="#0a4d68"/>
+    <rect x="270" y="34" width="20" height="6" fill="#088395"/>
+
+    <!-- Divider between onshore and offshore -->
+    <rect x="560" y="0" width="10" height="540" fill="#3e3a37"/>
+
+    <!-- ============== OFFSHORE INSET (x: 570..800) ============== -->
+    <!-- Sky above sea -->
+    <rect x="570" y="0" width="230" height="80" fill="#a3c4dc"/>
+    <text class="zone-label-dark" x="580" y="18" style="fill:#0a4d68;font-size:10px;">OFFSHORE SETTING</text>
+
+    <!-- Sea surface band -->
+    <line x1="570" y1="80" x2="800" y2="80" stroke="#0a4d68" stroke-width="2"/>
+    <path d="M570,82 Q585,78 600,82 T630,82 T660,82 T690,82 T720,82 T750,82 T780,82 T800,82"
+          stroke="#fff" fill="none" stroke-width="1" opacity="0.8"/>
+
+    <!-- Water column -->
+    <rect x="570" y="80" width="230" height="150" fill="#5a8ba8"/>
+    <text class="zone-label" x="580" y="100" style="fill:#fff;font-size:9px;">WATER COLUMN</text>
+    <!-- Subtle water ripples -->
+    <path d="M580,140 Q605,135 630,140 T680,140 T730,140 T790,140" stroke="#fff" fill="none" stroke-width="0.6" opacity="0.4"/>
+    <path d="M580,180 Q605,175 630,180 T680,180 T730,180 T790,180" stroke="#fff" fill="none" stroke-width="0.6" opacity="0.3"/>
+
+    <!-- Seabed sediment -->
+    <rect x="570" y="230" width="230" height="60" fill="#8b6f47"/>
+    <text class="zone-label" x="580" y="248" style="font-size:9px;">SEABED</text>
+    <text class="zone-label" x="580" y="265" style="font-size:9px;">SHALLOW MARINE SEDIMENTS</text>
+
+    <!-- Deeper marine subsurface (simplified) -->
+    <rect x="570" y="290" width="230" height="60" fill="#b88a55"/>
+    <text class="zone-label" x="580" y="320" style="font-size:9px;">SHALLOW SUBSURFACE</text>
+
+    <rect x="570" y="350" width="230" height="190" fill="#3e3a37"/>
+    <text class="zone-label" x="580" y="372" style="font-size:9px;">DEEPER STRATA</text>
+  `;
+}
+
+function colorForToolType(type) {
+  // Reserved palette for visual symbols in legend
+  const map = {
+    "point":            "#c0392b",
+    "wellbore-strip":   "#0a4d68",
+    "surface-survey":   "#16a085",
+    "satellite":        "#8e44ad",
+    "deep-imaging":     "#2980b9",
+    "pathway":          "#e67e22",
+    "offshore-marine":  "#1abc9c",
+    "surface-controls": "#34495e"
+  };
+  return map[type] || "#0a4d68";
+}
+
+function buildToolOverlay(toolId, place) {
+  // Build the SVG fragment for a single tool according to its type.
+  // Returns an SVG group <g> containing visualization + (optional) animation + label.
+  const baseColor = colorForTech(toolId);
+  let svg = "";
+
+  switch(place.type) {
+
+    case "point": {
+      const x = place.x, y = place.y;
+      svg = `
+        <circle class="tech-marker-dot" cx="${x}" cy="${y}" r="6" fill="${baseColor}"/>
+        <circle class="anim-pulse-pressure" cx="${x}" cy="${y}" r="6" fill="${baseColor}" opacity="0.6"/>
+      `;
+      if (place.anim === "flow-up") {
+        svg += `
+          <circle class="anim-flow-up" cx="${x}" cy="${y}" r="2.5" fill="${baseColor}"/>
+          <circle class="anim-flow-up anim-delay-2" cx="${x+3}" cy="${y}" r="2" fill="${baseColor}"/>
+        `;
+      } else if (place.anim === "bubble-up") {
+        svg += `
+          <circle class="anim-bubble-up" cx="${x}" cy="${y}" r="3" fill="${baseColor}" opacity="0.7"/>
+          <circle class="anim-bubble-up anim-delay-1" cx="${x-5}" cy="${y}" r="2" fill="${baseColor}" opacity="0.7"/>
+          <circle class="anim-bubble-up anim-delay-2" cx="${x+5}" cy="${y}" r="2.5" fill="${baseColor}" opacity="0.7"/>
+        `;
+      }
+      svg += `<text class="tech-marker-label" x="${place.label_x}" y="${place.label_y}" text-anchor="${place.label_x < x ? 'end' : 'start'}">${place.label}</text>`;
+      break;
+    }
+
+    case "point-array": {
+      // Multiple sparkle points (USEIS-like)
+      const pts = place.points || [];
+      pts.forEach((pt, i) => {
+        const [px, py] = pt;
+        svg += `
+          <circle class="tech-marker-dot" cx="${px}" cy="${py}" r="4" fill="${baseColor}"/>
+          <g transform="translate(${px},${py})">
+            <polygon class="anim-spark-event anim-delay-${(i%4)+1}" points="0,-7 1.7,-1.7 7,0 1.7,1.7 0,7 -1.7,1.7 -7,0 -1.7,-1.7" fill="${baseColor}"/>
+          </g>
+        `;
+      });
+      svg += `<text class="tech-marker-label" x="${place.label_x}" y="${place.label_y}">${place.label}</text>`;
+      break;
+    }
+
+    case "wellbore-strip": {
+      // Vertical colored strip alongside the wellbore (casing centered at x=280)
+      // Offsets: ANNP and CBL on LEFT of casing, DTS and DAS on RIGHT of casing
+      // Wider gaps so each strip is clearly distinct
+      const offsetMap = { ANNP: -22, CBL: -12, DTS: 12, DAS: 22 };
+      const xOffset = offsetMap[toolId] !== undefined ? offsetMap[toolId] : 12;
+      const stripX = 280 + xOffset;
+      const ys = place.y_start, ye = place.y_end;
+      // Solid colored strip (rounded rectangle) along the well interval
+      svg += `<rect x="${stripX - 3}" y="${ys}" width="6" height="${ye - ys}" fill="${baseColor}" opacity="0.75" rx="2"/>`;
+      // Brackets at top and bottom of the interval (clearly delineate range)
+      svg += `<line x1="${stripX - 5}" y1="${ys}" x2="${stripX + 5}" y2="${ys}" stroke="${baseColor}" stroke-width="2"/>`;
+      svg += `<line x1="${stripX - 5}" y1="${ye}" x2="${stripX + 5}" y2="${ye}" stroke="${baseColor}" stroke-width="2"/>`;
+      // Tool-specific animation along the strip
+      if (place.anim === "wellbore-pulse") {
+        svg += `<circle class="anim-strip-travel" cx="${stripX}" cy="${ys}" r="3" fill="${baseColor}"/>`;
+      } else if (place.anim === "scan-down") {
+        svg += `<line class="anim-strip-scan" x1="${stripX - 6}" y1="${ys}" x2="${stripX + 6}" y2="${ys}" stroke="${baseColor}" stroke-width="3"/>`;
+      } else if (place.anim === "temp-glow") {
+        svg += `<rect class="anim-strip-glow" x="${stripX - 5}" y="${ys}" width="10" height="${ye - ys}" fill="${baseColor}" rx="3" opacity="0.4"/>`;
+      } else if (place.anim === "acoustic-travel") {
+        svg += `<line class="anim-strip-acoustic" x1="${stripX - 7}" y1="${ys}" x2="${stripX + 7}" y2="${ys}" stroke="${baseColor}" stroke-width="2.5"/>`;
+        svg += `<line class="anim-strip-acoustic anim-delay-2" x1="${stripX - 5}" y1="${ys}" x2="${stripX + 5}" y2="${ys}" stroke="${baseColor}" stroke-width="1.8"/>`;
+      }
+      // Label: use explicit label_y from placement (staggered per tool to avoid stacking).
+      // Anchor side: tools on the LEFT (xOffset<0) get labels to the LEFT; RIGHT-side strips get labels to the RIGHT
+      const labelOnRight = xOffset > 0;
+      const labelX = labelOnRight ? (stripX + 12) : (stripX - 12);
+      const anchor = labelOnRight ? "start" : "end";
+      // Connector line from strip to label position (so the user can see which strip the label belongs to)
+      const lblY = (place.label_y !== undefined) ? place.label_y : ((ys + ye)/2 + 3);
+      svg += `<line x1="${stripX + (labelOnRight ? 3 : -3)}" y1="${lblY - 3}"
+                    x2="${labelX + (labelOnRight ? -2 : 2)}" y2="${lblY - 3}"
+                    stroke="${baseColor}" stroke-width="0.8" opacity="0.5"/>`;
+      svg += `<text class="tech-marker-label" x="${labelX}" y="${lblY}" text-anchor="${anchor}">${place.label}</text>`;
+      break;
+    }
+
+    case "deep-imaging": {
+      // Surface source/receiver line + dashed rays + shaded imaging volume
+      const sx = place.x, ex = place.x_end, sy = place.y;
+      const tx = place.target_x, ty = place.target_y;
+      // Surface array (small triangles representing sources/receivers)
+      const n = 8;
+      for (let i = 0; i <= n; i++) {
+        const rx = sx + (ex - sx) * (i / n);
+        svg += `<polygon points="${rx - 3},${sy} ${rx + 3},${sy} ${rx},${sy - 5}" fill="${baseColor}"/>`;
+      }
+      svg += `<line x1="${sx}" y1="${sy}" x2="${ex}" y2="${sy}" stroke="${baseColor}" stroke-width="2"/>`;
+      // Dashed rays going down to imaging volume
+      for (let i = 0; i <= 4; i++) {
+        const rx = sx + (ex - sx) * (i / 4);
+        svg += `<line class="anim-imaging-ray anim-delay-${i % 4}" x1="${rx}" y1="${sy}" x2="${tx}" y2="${ty}"
+                  stroke="${baseColor}" stroke-width="1" stroke-dasharray="3,3" opacity="0.6"/>`;
+      }
+      // Shaded imaging volume (ellipse around target)
+      svg += `<ellipse class="anim-imaging-volume" cx="${tx}" cy="${ty}" rx="100" ry="35"
+                fill="${baseColor}" opacity="0.15"/>`;
+      // Label
+      svg += `<text class="tech-marker-label" x="${place.label_x}" y="${place.label_y}" text-anchor="middle">${place.label}</text>`;
+      break;
+    }
+
+    case "surface-survey": {
+      // Surface gravity-station array + faint sensitivity cone toward reservoir
+      const sx = place.x, ex = place.x_end, sy = place.y;
+      const tx = place.target_x, ty = place.target_y;
+      const n = 6;
+      for (let i = 0; i <= n; i++) {
+        const rx = sx + (ex - sx) * (i / n);
+        // Skip stations that would overlap the wellbore casing (x=273..287)
+        if (rx > 268 && rx < 292) continue;
+        // Station: small circle on tripod
+        svg += `<circle cx="${rx}" cy="${sy - 3}" r="3" fill="${baseColor}"/>`;
+        svg += `<line x1="${rx}" y1="${sy}" x2="${rx - 2}" y2="${sy + 3}" stroke="${baseColor}" stroke-width="1"/>`;
+        svg += `<line x1="${rx}" y1="${sy}" x2="${rx + 2}" y2="${sy + 3}" stroke="${baseColor}" stroke-width="1"/>`;
+      }
+      svg += `<line x1="${sx}" y1="${sy}" x2="${ex}" y2="${sy}" stroke="${baseColor}" stroke-width="1.5" stroke-dasharray="4,3"/>`;
+      // Faint downward sensitivity cone
+      svg += `<polygon points="${sx},${sy} ${ex},${sy} ${tx + 80},${ty} ${tx - 80},${ty}"
+                fill="${baseColor}" opacity="0.08"/>`;
+      svg += `<polygon class="anim-gravity-pulse" points="${sx},${sy} ${ex},${sy} ${tx + 80},${ty} ${tx - 80},${ty}"
+                fill="${baseColor}" opacity="0.12"/>`;
+      svg += `<text class="tech-marker-label" x="${place.label_x}" y="${place.label_y}" text-anchor="middle">${place.label}</text>`;
+      break;
+    }
+
+    case "satellite": {
+      // Satellite above + radar beam to ground deformation point
+      const sx = place.sat_x, sy = place.sat_y;
+      const gx = place.ground_x, gy = place.ground_y;
+      // Satellite icon
+      svg += `<g transform="translate(${sx},${sy})">`;
+      svg += `<g class="anim-satellite-orbit">`;
+      svg += `<rect x="-9" y="-3" width="18" height="6" fill="${baseColor}"/>`;
+      svg += `<rect x="-15" y="-1.5" width="5" height="3" fill="${baseColor}" opacity="0.7"/>`;
+      svg += `<rect x="10" y="-1.5" width="5" height="3" fill="${baseColor}" opacity="0.7"/>`;
+      svg += `</g></g>`;
+      // Radar beam (dashed) pointing to ground
+      svg += `<line x1="${sx}" y1="${sy + 3}" x2="${gx}" y2="${gy}"
+                stroke="${baseColor}" stroke-width="1" stroke-dasharray="2,2" opacity="0.7"/>`;
+      // Deformation marker at ground
+      svg += `<g transform="translate(${gx},${gy})">`;
+      svg += `<line class="anim-deform-up" x1="0" y1="2" x2="0" y2="-10" stroke="${baseColor}" stroke-width="2"/>`;
+      svg += `<polygon class="anim-deform-up" points="-3,-7 3,-7 0,-12" fill="${baseColor}"/>`;
+      svg += `</g>`;
+      svg += `<text class="tech-marker-label" x="${place.label_x}" y="${place.label_y}" text-anchor="middle">${place.label}</text>`;
+      break;
+    }
+
+    case "shallow-well": {
+      // Small shallow monitoring well piercing the aquifer
+      const wx = place.x, wy = place.y;
+      // Wellhead at surface
+      svg += `<rect x="${wx - 4}" y="${88}" width="8" height="6" fill="${baseColor}"/>`;
+      svg += `<line x1="${wx}" y1="${94}" x2="${wx}" y2="${wy + 18}" stroke="${baseColor}" stroke-width="2"/>`;
+      svg += `<circle class="tech-marker-dot" cx="${wx}" cy="${wy}" r="5" fill="${baseColor}"/>`;
+      // Sample droplet animation
+      svg += `<ellipse class="anim-sample-drop" cx="${wx}" cy="${wy}" rx="2" ry="3.5" fill="${baseColor}"/>`;
+      svg += `<text class="tech-marker-label" x="${place.label_x}" y="${place.label_y}" text-anchor="middle">${place.label}</text>`;
+      break;
+    }
+
+    case "surface-controls": {
+      // Wellhead controls + line to injection interval
+      const wx = place.x, wy = place.y;
+      const dhy = place.downhole_y;
+      // Control panel at wellhead
+      svg += `<rect x="${wx - 8}" y="${wy - 8}" width="16" height="10" fill="${baseColor}"/>`;
+      svg += `<rect x="${wx - 6}" y="${wy - 6}" width="4" height="3" fill="#fff"/>`;
+      svg += `<rect x="${wx + 2}" y="${wy - 6}" width="4" height="3" fill="#fff"/>`;
+      svg += `<rect x="${wx - 6}" y="${wy - 2}" width="4" height="2" fill="#fff" opacity="0.6"/>`;
+      svg += `<rect x="${wx + 2}" y="${wy - 2}" width="4" height="2" fill="#fff" opacity="0.6"/>`;
+      // Connection line down to injection interval (alongside well)
+      svg += `<line x1="${wx + 12}" y1="${wy}" x2="${wx + 12}" y2="${dhy}"
+                stroke="${baseColor}" stroke-width="1.5" stroke-dasharray="3,2" opacity="0.7"/>`;
+      // Animated injection flow arrow
+      svg += `<g class="anim-inject-flow">`;
+      svg += `<line x1="${wx + 12}" y1="${wy + 10}" x2="${wx + 12}" y2="${wy + 22}" stroke="${baseColor}" stroke-width="2.5"/>`;
+      svg += `<polygon points="${wx + 8},${wy + 20} ${wx + 16},${wy + 20} ${wx + 12},${wy + 26}" fill="${baseColor}"/>`;
+      svg += `</g>`;
+      svg += `<text class="tech-marker-label" x="${place.label_x}" y="${place.label_y}" text-anchor="start">${place.label}</text>`;
+      break;
+    }
+
+    case "pathway": {
+      // Injection source + dotted arrows toward each sample point
+      const sx = place.source_x, sy = place.source_y;
+      // Injection source marker (star)
+      svg += `<circle cx="${sx}" cy="${sy}" r="6" fill="${baseColor}" opacity="0.4"/>`;
+      svg += `<polygon points="${sx},${sy - 8} ${sx + 2},${sy - 2} ${sx + 8},${sy} ${sx + 2},${sy + 2} ${sx},${sy + 8} ${sx - 2},${sy + 2} ${sx - 8},${sy} ${sx - 2},${sy - 2}" fill="${baseColor}"/>`;
+      // Pathway arrows to each sample point
+      (place.sample_points || []).forEach((pt, i) => {
+        const [px, py] = pt;
+        // Curved dotted path
+        const cpx = (sx + px) / 2 + (i % 2 === 0 ? -20 : 20);
+        const cpy = (sy + py) / 2;
+        svg += `<path class="anim-tracer-flow anim-delay-${i % 4}"
+                  d="M ${sx},${sy} Q ${cpx},${cpy} ${px},${py}"
+                  stroke="${baseColor}" stroke-width="1.5" fill="none"
+                  stroke-dasharray="4,3" opacity="0.7"/>`;
+        // Small sample marker at endpoint
+        svg += `<circle cx="${px}" cy="${py}" r="3" fill="none" stroke="${baseColor}" stroke-width="1.5"/>`;
+      });
+      svg += `<text class="tech-marker-label" x="${place.label_x}" y="${place.label_y}" text-anchor="middle">${place.label}</text>`;
+      break;
+    }
+
+    case "offshore-marine": {
+      // Seabed sensors + water-column hydrophone + rising bubble plume
+      const ax = place.anchor_x;
+      // Seabed sensor (pair)
+      svg += `<circle cx="${ax - 30}" cy="${place.seabed_y - 3}" r="4" fill="${baseColor}"/>`;
+      svg += `<circle cx="${ax + 30}" cy="${place.seabed_y - 3}" r="4" fill="${baseColor}"/>`;
+      svg += `<line x1="${ax - 30}" y1="${place.seabed_y}" x2="${ax - 30}" y2="${place.seabed_y + 6}" stroke="${baseColor}"/>`;
+      svg += `<line x1="${ax + 30}" y1="${place.seabed_y}" x2="${ax + 30}" y2="${place.seabed_y + 6}" stroke="${baseColor}"/>`;
+      // Animated bubble plume rising through water column
+      svg += `<circle class="anim-bubble-rise" cx="${ax}" cy="${place.seabed_y - 5}" r="3" fill="${baseColor}" opacity="0.75"/>`;
+      svg += `<circle class="anim-bubble-rise anim-delay-1" cx="${ax - 5}" cy="${place.seabed_y - 5}" r="2" fill="${baseColor}" opacity="0.75"/>`;
+      svg += `<circle class="anim-bubble-rise anim-delay-2" cx="${ax + 5}" cy="${place.seabed_y - 5}" r="2.5" fill="${baseColor}" opacity="0.75"/>`;
+      // Hydrophone in water column
+      svg += `<rect x="${ax - 3}" y="${place.seabed_y - 80}" width="6" height="10" fill="${baseColor}"/>`;
+      svg += `<line x1="${ax}" y1="${place.seabed_y - 80}" x2="${ax}" y2="${80}" stroke="${baseColor}" stroke-width="1" stroke-dasharray="3,2"/>`;
+      // Label
+      svg += `<text class="tech-marker-label" x="${place.label_x}" y="${place.label_y}" text-anchor="middle">${place.label}</text>`;
+      break;
+    }
+  }
+
+  return svg;
+}
+
+function buildZoneMapLegend() {
+  // Visual legend explaining symbol conventions
+  return `
+    <div style="margin-top: 12px; padding: 10px 14px; background: #f0f6fa;
+         border-radius: 6px; border: 1px solid var(--border); font-size: 11px;">
+      <strong style="color: var(--primary); display: block; margin-bottom: 6px;">
+        Symbol Legend
+      </strong>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 6px;">
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <svg width="22" height="14" viewBox="0 0 22 14">
+            <circle cx="11" cy="7" r="5" fill="#c0392b"/>
+          </svg>
+          <span>Point sensor</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <svg width="22" height="14" viewBox="0 0 22 14">
+            <line x1="11" y1="1" x2="11" y2="13" stroke="#0a4d68" stroke-width="2"/>
+            <line x1="7" y1="1" x2="15" y2="1" stroke="#0a4d68" stroke-width="2"/>
+            <line x1="7" y1="13" x2="15" y2="13" stroke="#0a4d68" stroke-width="2"/>
+          </svg>
+          <span>Wellbore tool (along casing)</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <svg width="22" height="14" viewBox="0 0 22 14">
+            <polygon points="3,11 6,11 4.5,7" fill="#16a085"/>
+            <polygon points="9,11 12,11 10.5,7" fill="#16a085"/>
+            <polygon points="15,11 18,11 16.5,7" fill="#16a085"/>
+            <line x1="3" y1="11" x2="19" y2="11" stroke="#16a085" stroke-width="1"/>
+          </svg>
+          <span>Surface survey array</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <svg width="22" height="14" viewBox="0 0 22 14">
+            <rect x="6" y="3" width="10" height="3" fill="#8e44ad"/>
+            <line x1="11" y1="6" x2="11" y2="13" stroke="#8e44ad" stroke-dasharray="2,1"/>
+          </svg>
+          <span>Satellite / remote sensing</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <svg width="22" height="14" viewBox="0 0 22 14">
+            <line x1="3" y1="2" x2="11" y2="11" stroke="#2980b9" stroke-dasharray="2,2"/>
+            <line x1="19" y1="2" x2="11" y2="11" stroke="#2980b9" stroke-dasharray="2,2"/>
+          </svg>
+          <span>Imaging rays into subsurface</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <svg width="22" height="14" viewBox="0 0 22 14">
+            <path d="M 3,3 Q 11,1 19,11" stroke="#e67e22" fill="none" stroke-dasharray="3,2"/>
+            <circle cx="19" cy="11" r="2" fill="none" stroke="#e67e22"/>
+          </svg>
+          <span>Migration pathway (tracer)</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <svg width="22" height="14" viewBox="0 0 22 14">
+            <ellipse cx="11" cy="9" rx="9" ry="3" fill="#2980b9" opacity="0.3"/>
+          </svg>
+          <span>Imaged subsurface volume</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <svg width="22" height="14" viewBox="0 0 22 14">
+            <circle cx="11" cy="11" r="3" fill="#1abc9c"/>
+            <circle cx="11" cy="5" r="2" fill="#1abc9c" opacity="0.6"/>
+          </svg>
+          <span>Offshore (seabed/water column)</span>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function buildZoneMapSVG() {
+  let svg = `<svg class="zone-map-svg" viewBox="0 0 800 540" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">`;
+  svg += buildZoneMapBackground();
+
+  // Render each tool's overlay
+  TECHS.forEach(t => {
+    const place = TOOL_PLACEMENT[t.id];
+    if (!place) return;
+    const highlighted = zoneMapHighlightedTool === t.id;
+    const isFiltered = zoneMapHighlightedTool && !highlighted;
+    const opacity = isFiltered ? 0.18 : 1.0;
+
+    svg += `<g class="tech-marker ${highlighted ? 'highlighted' : ''}"
+              data-toolid="${t.id}"
+              onclick="zoneMapClickTool('${t.id}')"
+              style="opacity:${opacity}; cursor:pointer;">`;
+    svg += buildToolOverlay(t.id, place);
+    svg += `</g>`;
+  });
+
+  svg += `</svg>`;
+  return svg;
+}
+
+function renderZoneMap() {
+  const container = document.getElementById("zoneMapContainer");
+  if (!container) return;
+  const animClass = zoneMapAnimActive ? 'anim-active' : '';
+  container.innerHTML = `<div class="${animClass}">${buildZoneMapSVG()}</div>` + buildZoneMapLegend();
+}
+
+function renderZoneMapToolList() {
+  const list = document.getElementById("zoneMapToolList");
+  if (!list) return;
+  let html = "";
+  TECHS.forEach(t => {
+    const place = TOOL_PLACEMENT[t.id] || {};
+    const color = colorForTech(t.id);
+    const active = zoneMapHighlightedTool === t.id ? "active" : "";
+    html += `<div class="zone-tool-item ${active}" onclick="zoneMapClickTool('${t.id}')">
+      <span class="zone-tool-dot" style="background:${color}"></span>
+      <div style="flex:1; min-width:0;">
+        <div><span class="zone-tool-id">${t.id}</span></div>
+        <div class="zone-tool-name">${t.name}</div>
+        <div style="font-size:9px; color:var(--muted); font-style:italic;">${place.zone || '—'}</div>
+      </div>
+    </div>`;
+  });
+  list.innerHTML = html;
+}
+
+function zoneMapClickTool(toolId) {
+  if (zoneMapHighlightedTool === toolId) {
+    zoneMapHighlightedTool = null;
+  } else {
+    zoneMapHighlightedTool = toolId;
+    zoneMapAnimActive = true;
+  }
+  renderZoneMap();
+  renderZoneMapToolList();
+}
+
+function zoneMapPlayAll() {
+  zoneMapHighlightedTool = null;
+  zoneMapAnimActive = true;
+  renderZoneMap();
+  renderZoneMapToolList();
+}
+
+function zoneMapStopAll() {
+  zoneMapAnimActive = false;
+  renderZoneMap();
+}
+
+function zoneMapHighlightNone() {
+  zoneMapHighlightedTool = null;
+  renderZoneMap();
+  renderZoneMapToolList();
+}
+
+function renderPortfolio(p, container, input) {
+  // V1.0: report all three coverage metrics (Section F) instead of a single
+  // misleading number. Weighted Risk Reduction is the most defensible
+  // headline metric because it accounts for both redundancy and risk weight.
+  let html = `<div class="metric-grid" style="grid-template-columns:repeat(2,1fr);">
+    <div class="metric"><div class="label">Tools Selected</div>
+      <div class="value">${p.selected.length}</div></div>
+    <div class="metric"><div class="label">${input.horizon}-yr Total Cost</div>
+      <div class="value">${fmtUSD(p.totalCostHorizon)}</div>
+      <div class="sub">CAPEX ${fmtUSD(p.totalCAPEX)} + OPEX ${fmtUSD(p.totalOPEX)}/yr</div></div>
+    <div class="metric"><div class="label">Weighted Risk Reduction</div>
+      <div class="value">${fmtPct(p.weightedRiskReduction)}</div>
+      <div class="coverage-bar"><div class="coverage-fill"
+        style="width:${(p.weightedRiskReduction*100).toFixed(1)}%;"></div></div>
+      <div class="sub">composite-weighted, redundancy-satisfied</div></div>
+    <div class="metric"><div class="label">Cost per Risk Pt</div>
+      <div class="value">${isFinite(p.costPerScore) ? fmtUSD(p.costPerScore) : "n/a"}</div>
+      <div class="sub">lower = more efficient</div></div>
+  </div>`;
+
+  // V1.0: a second small grid breaking down the three coverage metrics
+  // so reviewers can see basic vs redundancy-satisfied at a glance.
+  html += `<div class="metric-grid" style="grid-template-columns:repeat(3,1fr);
+              margin-top:8px;">
+    <div class="metric" style="background:#f0f6fa;">
+      <div class="label">Basic Coverage</div>
+      <div class="value" style="font-size:20px;">${fmtPct(p.basicCoverage)}</div>
+      <div class="sub">% risks with ≥1 tool</div></div>
+    <div class="metric" style="background:#f0f6fa;">
+      <div class="label">Redundancy-Satisfied</div>
+      <div class="value" style="font-size:20px;">${fmtPct(p.redundancyCoverage)}</div>
+      <div class="sub">% risks meeting effective redundancy</div></div>
+    <div class="metric" style="background:#f0f6fa;">
+      <div class="label">Weighted Risk Reduction</div>
+      <div class="value" style="font-size:20px;">${fmtPct(p.weightedRiskReduction)}</div>
+      <div class="sub">composite-weighted</div></div>
+  </div>`;
+
+  html += `<h3>Selected Tools</h3>`;
+  if (p.selected.length === 0) {
+    html += `<div class="alert alert-warn">No technology met selection criteria.</div>`;
+  } else {
+    html += `<table style="margin-bottom:8px;"><thead><tr>
+      <th>Tool</th><th>Score</th><th>${input.horizon}-yr Cost</th><th>Covers</th></tr></thead><tbody>`;
+    p.selected.forEach(s => {
+      const icon = TECH_ICONS[s.tech.id] || '';
+      html += `<tr><td>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <div class="tech-icon" style="width:28px;height:28px;">${icon}</div>
+          <div><strong>${s.tech.id}</strong>
+            <div class="justification">${s.tech.name}</div></div>
+        </div></td>
+        <td class="score-cell">${fmtNum(s.score,2)}</td>
+        <td>${fmtUSD(costForHorizon(s.tech,input.horizon))}</td>
+        <td style="font-size:11px;">${s.covered.join(", ")}</td></tr>`;
+    });
+    html += `</tbody></table>`;
+  }
+
+  html += `<h3>Coverage Status</h3>`;
+  // V1.0: distinguish "structurally uncoverable" (database limitation, no tech
+  // exists for this FEP) from "uncovered" (optimizer didn't pick a tool that
+  // could have covered it). The first is a database issue; the second is a
+  // selection issue. Surfacing the distinction is the Section L+F honesty fix.
+  if (p.structurallyUncoverable && p.structurallyUncoverable.length > 0) {
+    html += `<div class="alert alert-warn">
+      <strong>⚠ Structurally uncoverable (${p.structurallyUncoverable.length}):</strong>
+      these target risks have no available technology in the current library and
+      cannot be covered by any portfolio. Consider expanding the technology
+      library or adding administrative controls.<br>` +
+      p.structurallyUncoverable.map(r =>
+        `<span class="priority-tag priority-${r.priority}">${r.priority}</span> ${r.fep_id} — ${r.name}`
+      ).join("<br>") + `</div>`;
+  }
+  if (p.uncovered.length > 0) {
+    // Filter out the structurally uncoverable ones (already reported above)
+    const trulyUncovered = p.uncovered.filter(r =>
+      !(p.structurallyUncoverable || []).some(s => s.fep_id === r.fep_id));
+    if (trulyUncovered.length > 0) {
+      html += `<div class="uncovered-list">
+        <strong>⚠ Uncovered by selected portfolio (${trulyUncovered.length}):</strong><br>`;
+      trulyUncovered.forEach(r => html += `<div style="margin:3px 0;">
+        <span class="priority-tag priority-${r.priority}">${r.priority}</span>
+        ${r.fep_id} — ${r.name}</div>`);
+      html += `</div>`;
+    }
+  }
+  if (p.partial.length > 0) {
+    html += `<div class="alert alert-warn">
+      <strong>Under-redundant (${p.partial.length}):</strong> ` +
+      p.partial.map(r => {
+        const req = p.requiredRedundancy(r);
+        const nom = p.nominalRedundancy ? p.nominalRedundancy(r) : req;
+        const note = (nom > req) ? ` — capped to ${req} (only ${req} indep techs)` : "";
+        return `${r.fep_id} (have ${p.coverCount[r.fep_id]}/${req})${note}`;
+      }).join(", ") + `</div>`;
+  }
+  if (p.uncovered.length === 0 && p.partial.length === 0 &&
+      (!p.structurallyUncoverable || p.structurallyUncoverable.length === 0)) {
+    html += `<div class="alert alert-ok">
+      ✓ All target risks covered with required redundancy.</div>`;
+  }
+
+  // Append capability profile radar chart
+  html += buildPortfolioRadar(p.selected);
+
+  container.innerHTML = html;
+}
+
+function renderComparison(portfolios, input) {
+  const tbody = document.querySelector("#compareTable tbody");
+  const rows = [
+    ["Tools selected", p => p.selected.length],
+    ["CAPEX (USD K)", p => fmtUSD(p.totalCAPEX)],
+    ["OPEX/yr (USD K)", p => fmtUSD(p.totalOPEX)],
+    [`${input.horizon}-yr Total Cost`, p => fmtUSD(p.totalCostHorizon)],
+    ["Aggregate Tech Score", p => fmtNum(p.totalScore,2)],
+    // V1.0: replace single coverage row with three honest metrics (Section F).
+    ["Basic Coverage % (≥1 tool)", p => fmtPct(p.basicCoverage)],
+    ["Redundancy-Satisfied %", p => fmtPct(p.redundancyCoverage)],
+    ["Weighted Risk Reduction %", p => fmtPct(p.weightedRiskReduction)],
+    ["Fully Covered Risks", p => p.covered.length],
+    ["Partially Covered", p => p.partial.length],
+    ["Uncovered Risks", p => p.uncovered.length],
+    ["Structurally Uncoverable", p => (p.structurallyUncoverable||[]).length],
+    ["Cost per Risk Score Pt", p => isFinite(p.costPerScore)?fmtUSD(p.costPerScore):"n/a"]
+  ];
+  tbody.innerHTML = rows.map(([label,fn]) =>
+    `<tr><td><strong>${label}</strong></td>` +
+    portfolios.map(p => `<td>${fn(p)}</td>`).join("") + `</tr>`
+  ).join("");
+
+  const [pmin, pbal, popt] = portfolios;
+  let g = `<ul style="padding-left:20px;">`;
+  g += `<li><strong>Minimum Viable</strong> covers ${pmin.covered.length} CRITICAL FEPs at
+        ${fmtUSD(pmin.totalCostHorizon)} / ${input.horizon}-yr — regulatory floor only. Does not
+        satisfy IEAGHG (2022) §4 redundancy expectations, the testing-and-monitoring scope of
+        40 CFR §146.90, nor the emergency &amp; remedial response demands of 40 CFR §146.94.</li>`;
+  g += `<li><strong>Balanced</strong> achieves ${fmtPct(pbal.weightedRiskReduction)} weighted
+        risk reduction (redundancy-satisfied basis) at ${fmtUSD(pbal.totalCostHorizon)} —
+        recommended baseline. Aligns with Ringrose (2023) forecast-then-monitor and
+        IEAGHG Boston Square selection.</li>`;
+  g += `<li><strong>Cost-Optimized</strong> delivers ${fmtPct(popt.weightedRiskReduction)}
+        weighted risk reduction at ${fmtUSD(popt.totalCostHorizon)} with ${fmtUSD(popt.costPerScore)}
+        per weighted risk-point — best dollar efficiency.  All CRITICAL and HIGH risks are
+        covered before any cost-efficiency cutoff is applied (constraint-first optimizer, V1.0).</li>`;
+  if (pmin.uncovered.length > 0) {
+    g += `<li class="alert alert-warn" style="list-style:none; margin-left:-20px;">
+          <strong>Note:</strong> Even Minimum Viable left ${pmin.uncovered.length}
+          CRITICAL/target risks uncovered — consider expanding tech library or
+          relaxing phase filters.</li>`;
+  }
+  g += `</ul>`;
+  document.getElementById("decisionGuidance").innerHTML = g;
+}
+
+// =====================================================================
+// DATABASE VALIDATION (V1.0 — Section L of instruction document)
+// =====================================================================
+//
+// Runs once at app startup and surfaces structural data-integrity issues
+// to the user in the project-summary banner. This is the runtime enforcer
+// for Bugs B-4, B-5, and B-6 — any future edit to RISKS or TECHS that
+// reintroduces a broken cross-reference will be flagged here.
+//
+function validateDatabase() {
+  const messages = [];
+  const riskFepIds = new Set(RISKS.map(r => r.fep_id));
+  // 7.2.5 (offshore seabed leakage) is injected at runtime in activateRisks()
+  // for offshore projects, so it is a legitimate target even though it is
+  // not in the static RISKS array. We add it to the accepted set.
+  riskFepIds.add("7.2.5");
+
+  // 1. Duplicate tech IDs
+  const seenTechIds = new Set();
+  TECHS.forEach(t => {
+    if (seenTechIds.has(t.id)) {
+      messages.push({level:"error", text:`Duplicate tech_id: ${t.id}`});
+    }
+    seenTechIds.add(t.id);
+  });
+
+  // 2. Duplicate FEP IDs
+  const seenFepIds = new Set();
+  RISKS.forEach(r => {
+    if (seenFepIds.has(r.fep_id)) {
+      messages.push({level:"error", text:`Duplicate FEP id: ${r.fep_id}`});
+    }
+    seenFepIds.add(r.fep_id);
+  });
+
+  // 3. Tech FEP coverage refers only to known FEPs
+  TECHS.forEach(t => {
+    t.fep_coverage.forEach(f => {
+      if (!riskFepIds.has(f)) {
+        messages.push({level:"error",
+          text:`Technology ${t.id} references unknown FEP ${f} — add to RISKS or remove from coverage list`});
+      }
+    });
+  });
+
+  // 4. Every active risk has at least one possible tech (basic-coverage feasibility)
+  RISKS.forEach(r => {
+    const techs = TECHS.filter(t => t.fep_coverage.includes(r.fep_id));
+    if (techs.length === 0) {
+      messages.push({level:"error",
+        text:`Risk ${r.fep_id} (${r.name}) has NO available technology — at least one monitoring or control item is required`});
+    } else {
+      // 5. Required redundancy can be met (warn only — capping logic handles it gracefully)
+      const required = REDUNDANCY[r.priority] ?? 1;
+      if (techs.length < required) {
+        messages.push({level:"warn",
+          text:`Risk ${r.fep_id} [${r.priority}] has only ${techs.length} technologies available; ` +
+               `nominal redundancy target is ${required} — the optimizer will cap requirement to ${techs.length}`});
+      }
+    }
+  });
+
+  // 6. Every tech has required fields
+  const requiredTechFields = ["id","name","capex","opex","trl","timeliness","fep_coverage"];
+  TECHS.forEach(t => {
+    requiredTechFields.forEach(f => {
+      if (t[f] === undefined || t[f] === null) {
+        messages.push({level:"error",
+          text:`Technology ${t.id || '<missing id>'} missing required field: ${f}`});
+      }
+    });
+  });
+
+  return messages;
+}
+
+// =====================================================================
+// PROJECT SUMMARY BANNER (V1.0 — Bug 1 + Section I + Section L surfacing)
+// =====================================================================
+function renderProjectSummary(input, validationMessages) {
+  const cumMt = input.cumulativeMt;
+  // Useful UI labels
+  const storageLabel = ({saline:"Saline aquifer", gas:"Depleted gas field",
+                         oil:"Depleted oil field"})[input.storage] || input.storage;
+  const phaseLabel   = ({pre:"Pre-injection / baseline", inj:"Injection / operation",
+                         post:"Post-injection", closure:"Post-closure"})[input.phase] || input.phase;
+
+  let banner = `
+    <div class="card" style="padding:14px 18px;">
+      <h2 style="margin-top:0;">Project Summary
+        <span class="badge">v1.0 input snapshot</span></h2>
+      <div class="metric-grid" style="grid-template-columns:repeat(4,1fr);">
+        <div class="metric">
+          <div class="label">Storage Type</div>
+          <div class="value" style="font-size:14px;">${storageLabel}</div>
+          <div class="sub">${input.location === "offshore" ? "Offshore" : "Onshore"}</div>
+        </div>
+        <div class="metric">
+          <div class="label">Injection Rate</div>
+          <div class="value">${fmtNum(input.rate,2)} <span style="font-size:11px;">Mt/yr</span></div>
+          <div class="sub">over ${input.duration} years</div>
+        </div>
+        <div class="metric">
+          <div class="label">Cumulative CO₂ Injected</div>
+          <div class="value">${fmtNum(cumMt,1)} <span style="font-size:11px;">Mt</span></div>
+          <div class="sub">drives plume/pressure FEP scaling</div>
+        </div>
+        <div class="metric">
+          <div class="label">Project Phase</div>
+          <div class="value" style="font-size:14px;">${phaseLabel}</div>
+          <div class="sub">${input.horizon}-yr cost horizon</div>
+        </div>
+      </div>
+  `;
+
+  // ---- Section I: depth warning ----
+  if (input.depth < 800) {
+    banner += `
+      <div class="alert alert-warn" style="margin-top:12px;">
+        <strong>⚠ Depth below dense-phase CO₂ storage threshold (≈800 m).</strong>
+        At ${input.depth} m TVD the reservoir is below the conventional
+        screening assumption that CO₂ is supercritical/dense-phase. Storage
+        density, plume buoyancy, and pressure response may deviate materially
+        from the modelled values; treat all results as outside the typical
+        screening envelope and document the geological justification before
+        relying on this output. See IEAGHG (2022) §3.2 and 40 CFR §146.95
+        (Class VI injection depth waiver) for context.
+      </div>`;
+  } else if (input.depth >= 800 && input.depth < 1000) {
+    banner += `
+      <div class="alert alert-warn" style="margin-top:12px; padding:8px 12px;">
+        <strong>Note:</strong> Depth ${input.depth} m is close to the 800 m dense-phase threshold.
+        Verify that the actual reservoir pressure and temperature place CO₂ in the supercritical
+        / dense-phase regime before relying on storage efficiency assumptions.
+      </div>`;
+  }
+
+  // ---- Section L: validation messages ----
+  if (validationMessages && validationMessages.length > 0) {
+    const errors = validationMessages.filter(m => m.level === "error");
+    const warns  = validationMessages.filter(m => m.level === "warn");
+    if (errors.length > 0) {
+      banner += `<div class="alert alert-warn" style="margin-top:10px;">
+        <strong>Database validation — ${errors.length} error${errors.length>1?"s":""}:</strong>
+        <ul style="margin:6px 0 0 18px; padding:0;">
+        ${errors.map(e => `<li>${e.text}</li>`).join("")}
+        </ul></div>`;
+    }
+    if (warns.length > 0) {
+      banner += `<div style="margin-top:10px; padding:8px 12px;
+        background:#fef3cd; border-left:3px solid #f39c12;
+        border-radius:4px; font-size:12px;">
+        <strong>Database validation — ${warns.length} warning${warns.length>1?"s":""}:</strong>
+        <ul style="margin:6px 0 0 18px; padding:0;">
+        ${warns.map(w => `<li>${w.text}</li>`).join("")}
+        </ul></div>`;
+    }
+  } else {
+    banner += `<div style="margin-top:10px; padding:6px 12px;
+      background:#e8f5e9; border-left:3px solid #27ae60;
+      border-radius:4px; font-size:12px;">
+      ✓ Database validation passed — every technology references a known FEP,
+      every active risk has ≥1 available technology, and no duplicate IDs detected.
+    </div>`;
+  }
+
+  banner += `</div>`;
+  document.getElementById("projectSummaryBanner").innerHTML = banner;
+}
+
+// =====================================================================
+// MAIN
+// =====================================================================
+function getInputs() {
+  const rate = Number(document.getElementById("i_rate").value);
+  const duration = Number(document.getElementById("i_duration").value);
+  return {
+    storage:     document.getElementById("i_storage").value,
+    location:    document.getElementById("i_location").value,
+    depth:       Number(document.getElementById("i_depth").value),
+    caprockThin: document.getElementById("i_caprock_thin").value,
+    fault:       document.getElementById("i_fault").value,
+    seismic:     document.getElementById("i_seismic").value,
+    legacyWells: Number(document.getElementById("i_legacywells").value),
+    aquifer:     document.getElementById("i_aquifer").value,
+    population:  document.getElementById("i_population").value,
+    phase:       document.getElementById("i_phase").value,
+    rate:        rate,
+    duration:    duration,
+    // Bug 1 fix (V1.0): derived cumulative volume — used in siteMultipliers
+    // (plume / overpressure scaling) and surfaced in the project summary.
+    cumulativeMt: rate * duration,
+    horizon:     Number(document.getElementById("i_horizon").value)
+  };
+}
+
+// =====================================================================
+// STEP NAVIGATION
+// =====================================================================
+const STEP_NAMES = {
+  1: "Site Characterization",
+  2: "Risk Identification",
+  3: "Risk Ranking",
+  4: "Domain Mapping",
+  5: "Tech Matching",
+  6: "Tech Location",
+  7: "Tech Comparison",
+  8: "Optimize",
+  9: "Portfolios"
+};
+
+let currentStep = 1;
+let resultsReady = false;
+
+function showStep(n) {
+  if (n < 1 || n > 9) return;
+  if (n > 1 && !resultsReady) return;  // can't jump to results before running
+  currentStep = n;
+
+  // Show only the targeted step-view
+  document.querySelectorAll(".step-view").forEach(v => v.classList.remove("active"));
+  const view = document.querySelector(`.step-view[data-step="${n}"]`);
+  if (view) view.classList.add("active");
+
+  // Update workflow strip pills
+  document.querySelectorAll(".step-pill").forEach(p => {
+    const s = parseInt(p.dataset.step);
+    p.classList.remove("current");
+    if (resultsReady) {
+      p.classList.add("active");
+      p.classList.add("clickable");
+    } else {
+      p.classList.toggle("active", s === 1);
+    }
+    if (s === n) p.classList.add("current");
+  });
+
+  // Update progress text
+  document.getElementById("curStepLabel").innerText = "Step " + n;
+  document.getElementById("curStepName").innerText = STEP_NAMES[n] || "";
+
+  // Prev/Next button enabled state — Prev disabled at Step 1, Next disabled at Step 7
+  document.getElementById("btnPrev").disabled = (n <= 1);
+  document.getElementById("btnNext").disabled = (n >= 9);
+
+  // Smooth scroll to top of the viewport for the new step
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function nextStep() {
+  if (currentStep < 9) showStep(currentStep + 1);
+}
+function prevStep() {
+  if (currentStep > 1) showStep(currentStep - 1);
+}
+
+// Wire up clickable pills (do once at page load)
+function bindPillClicks() {
+  document.querySelectorAll(".step-pill").forEach(p => {
+    p.addEventListener("click", () => {
+      const s = parseInt(p.dataset.step);
+      if (s === 1) {
+        // Always allow navigation back to Step 1 input form
+        showStep(1);
+      } else if (resultsReady) {
+        showStep(s);
+      }
+    });
+  });
+}
+document.addEventListener("DOMContentLoaded", bindPillClicks);
+
+// =====================================================================
+// MAIN WORKFLOW
+// =====================================================================
+function runWorkflow() {
+  const input = getInputs();
+  // V1.0: validate database structure & render project-summary banner first.
+  // This surfaces depth warnings (Section I), cumulative CO2 (Bug 1), and any
+  // database-integrity issues introduced by future edits (Section L).
+  const validationMessages = validateDatabase();
+  renderProjectSummary(input, validationMessages);
+
+  const ranked = activateRisks(input);
+  renderRiskIdentification(ranked);   // Step 2
+  renderRisks(ranked);                // Step 3
+  renderDomainMap(ranked);            // Step 4
+
+  const scored = TECHS.map(t => {
+    const r = scoreTechnology(t, ranked, input.phase);
+    return { tech: t, score: r.score, covered: r.covered };
+  });
+  renderTechs(scored, input);         // Step 5
+
+  // Step 6 — Tech Location Map (initialize on first run with animations playing)
+  zoneMapHighlightedTool = null;
+  zoneMapAnimActive = true;
+  renderZoneMap();
+  renderZoneMapToolList();
+
+  // Step 7 — initialize radar comparison with preset reference set on first run
+  if (radarSelected.size === 0) radarSelectPreset();
+  else { renderRadarToggleList(); renderRadarComparison(); }
+
+  const pmin = buildPortfolio(ranked, scored, "minimum",  input);
+  const pbal = buildPortfolio(ranked, scored, "balanced", input);
+  const popt = buildPortfolio(ranked, scored, "optimized", input);
+
+  renderPortfolio(pmin, document.getElementById("port_minimum_body"),  input);
+  renderPortfolio(pbal, document.getElementById("port_balanced_body"), input);
+  renderPortfolio(popt, document.getElementById("port_optimized_body"),input);
+                                       // Step 7
+
+  renderComparison([pmin, pbal, popt], input);  // Step 8
+
+  // Reveal results and navigate to Step 2
+  document.getElementById("results").classList.remove("hidden");
+  resultsReady = true;
+  showStep(2);
+}
+
+function resetInputs() {
+  document.getElementById("i_storage").value     = "saline";
+  document.getElementById("i_location").value    = "onshore";
+  document.getElementById("i_depth").value       = "2000";
+  document.getElementById("i_caprock_thin").value= "no";
+  document.getElementById("i_fault").value       = "near";
+  document.getElementById("i_seismic").value     = "low";
+  document.getElementById("i_legacywells").value = "2";
+  document.getElementById("i_aquifer").value     = "yes";
+  document.getElementById("i_population").value  = "rural";
+  document.getElementById("i_phase").value       = "inj";
+  document.getElementById("i_rate").value        = "1.5";
+  document.getElementById("i_duration").value    = "20";
+  document.getElementById("i_horizon").value     = "5";
+  document.getElementById("results").classList.add("hidden");
+  resultsReady = false;
+  // Reset pills to initial state (only Step 1 active)
+  document.querySelectorAll(".step-pill").forEach(p => {
+    p.classList.remove("active","current","clickable");
+    if (parseInt(p.dataset.step) === 1) p.classList.add("current");
+  });
+  currentStep = 1;
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+</script>
+</body>
+</html>
